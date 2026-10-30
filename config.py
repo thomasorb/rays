@@ -1,52 +1,59 @@
-"""
-Global configuration for rays.
-"""
+from __future__ import annotations
 
-# ==========================================================
-# Ray tracing
-# ==========================================================
+from editor.settings import (
+    get_setting,
+)
 
-MAX_RAY_GENERATION_DEPTH = 1000
-MAX_BS_RAY_GENERATION_DEPTH = 10
 
-#MIN_COMPLEX_AMPLITUDE = 1e-6
+_DEFAULTS = {
 
-# ==========================================================
-# Numerical
-# ==========================================================
+    # ==================================================
+    # Ray tracing
+    # ==================================================
 
-#FLOAT_EPSILON = 1e-12
+    "MAX_RAY_GENERATION_DEPTH": 1000,
 
-# ==========================================================
-# Visualization
-# ==========================================================
+    "MAX_BS_RAY_GENERATION_DEPTH": 10,
 
-#RAY_COLOR = "#ff5555"
-#RAY_ALPHA = 0.9
-#RAY_LINEWIDTH = 2
+    # ==================================================
+    # Optical defaults
+    # ==================================================
 
-# ==========================================================
-# Editor
-# ==========================================================
+    "DEFAULT_R": 0.0,
 
-#EDITOR_AUTOSAVE = True
+    "DEFAULT_T": 1.0,
 
-#DEFAULT_VIEW = "xz"
+    "DEFAULT_BEAMSPLITTER_R": 0.5,
 
-# DEFAULT_WINDOW_SIZE = (
-#     1400,
-#     850,
-# )
+    "DEFAULT_BEAMSPLITTER_T": 0.5,
 
-# ==========================================================
-# Optical defaults
-# ==========================================================
-DEFAULT_R = 0.0
-DEFAULT_T = 1.0
+    # ==================================================
+    # Numerical
+    # ==================================================
 
-DEFAULT_BEAMSPLITTER_R = 0.5
-DEFAULT_BEAMSPLITTER_T = 0.5
+    "GEOMETRY_EPSILON": 1e-6,
 
-GEOMETRY_EPSILON = 1e-6
+    "MIN_RELATIVE_INTENSITY": 1e-3,
+}
 
-MIN_RELATIVE_INTENSITY = 1e-4
+
+def __getattr__(
+    name,
+):
+    """
+    Dynamic configuration access.
+
+    Values stored in editor.json
+    override defaults.
+    """
+
+    if name not in _DEFAULTS:
+
+        raise AttributeError(
+            name
+        )
+
+    return get_setting(
+        name,
+        _DEFAULTS[name],
+    )

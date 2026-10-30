@@ -13,6 +13,11 @@ from matplotlib.figure import Figure
 from matplotlib.path import Path as MplPath
 from scipy.spatial.transform import Rotation
 
+import config
+from .config_registry import (
+    discover_config_fields,
+)
+
 from .theme import (
     configure_theme,
 )
@@ -161,6 +166,10 @@ class OpticalEditorApp:
             "1400x850"
         )
 
+        self.config_vars = {}
+
+        self.config_field_types = {}
+
         self._build_ui()
         self._rebuild_system()
         self._show_component_panel()
@@ -174,6 +183,7 @@ class OpticalEditorApp:
         log(
             "EDITOR LOGGER CONNECTED"
         )
+
 
     def _build_ui(
         self,
@@ -199,7 +209,7 @@ class OpticalEditorApp:
         )
 
         self._build_menu()
-
+        
         for index, label in enumerate(
             ["XY", "XZ", "YZ", "Move", "Trace"]
         ):
@@ -487,6 +497,17 @@ class OpticalEditorApp:
             expand=True,
         )
 
+        self.config_tab = ttk.Frame(
+            self.notebook
+        )
+
+        self.notebook.add(
+            self.config_tab,
+            text="Config",
+        )
+
+        self._build_config_panel()
+
     def _log(
         self,
         message: str,
@@ -568,6 +589,180 @@ class OpticalEditorApp:
         self.root.config(
             menu=menubar
         )
+
+    def _build_config_panel(
+        self,
+    ):
+
+        for child in self.config_tab.winfo_children():
+
+            child.destroy()
+
+        body = ttk.Frame(
+            self.config_tab,
+            padding=10,
+        )
+
+        body.pack(
+            fill="both",
+            expand=True,
+        )
+
+        body.columnconfigure(
+            1,
+            weight=1,
+        )
+
+        row = 0
+
+        for field in discover_config_fields():
+
+            ttk.Label(
+                body,
+                text=field.name,
+            ).grid(
+                row=row,
+                column=0,
+                sticky="w",
+                padx=(0, 8),
+                pady=2,
+            )
+
+            value = getattr(
+                config,
+                field.name,
+            )
+
+            if field.type == "bool":
+
+                var = tk.BooleanVar(
+                    value=value,
+                )
+
+                widget = ttk.Checkbutton(
+                    body,
+                    variable=var,
+                )
+
+            else:
+
+                var = tk.StringVar(
+                    value=str(value)
+                )
+
+                widget = ttk.Entry(
+                    body,
+                    textvariable=var,
+                )
+
+            widget.grid(
+                row=row,
+                column=1,
+                sticky="ew",
+                pady=2,
+            )
+
+            self.config_vars[
+                field.name
+            ] = var
+
+            self.config_field_types[
+                field.name
+            ] = field.type
+
+            row += 1
+
+        ttk.Button(
+            body,
+            text="Apply",
+            command=self._apply_config,
+        ).grid(
+            row=row,
+            column=0,
+            columnspan=2,
+            sticky="ew",
+            pady=(10, 0),
+        )
+
+    def _validate_config_value(
+        self,
+        name,
+        value,
+    ):
+
+        field_type = (
+            self.config_field_types[
+                name
+            ]
+        )
+
+        if field_type == "int":
+
+            return int(value)
+
+        if field_type == "float":
+
+            return float(value)
+
+        if field_type == "bool":
+
+            return bool(value)
+
+        return str(value)
+
+    def _apply_config(
+        self,
+    ):
+
+        validated = {}
+
+        try:
+
+            for name, var in (
+                self.config_vars.items()
+            ):
+
+                validated[name] = (
+                    self._validate_config_value(
+                        name,
+                        var.get(),
+                    )
+                )
+
+        except Exception as exc:
+
+            messagebox.showerror(
+                "Invalid value",
+                str(exc),
+            )
+
+            return
+
+        try:
+
+            for name, value in (
+                validated.items()
+            ):
+
+                set_setting(
+                    name,
+                    value,
+                )
+
+        except Exception as exc:
+
+            messagebox.showerror(
+                "Save error",
+                str(exc),
+            )
+
+            return
+
+        self._log(
+            "Configuration saved."
+        )
+
+        self._build_config_panel()
 
     def _run_logged(
         self,

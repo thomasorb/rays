@@ -42,7 +42,6 @@ def load_settings():
     ensure_config_dir()
 
     if not CONFIG_FILE.exists():
-
         return {}
 
     try:
@@ -52,6 +51,23 @@ def load_settings():
         )
 
     except Exception:
+
+        backup_file = (
+            CONFIG_FILE.with_suffix(
+                ".bak"
+            )
+        )
+
+        if backup_file.exists():
+
+            try:
+
+                return json.loads(
+                    backup_file.read_text()
+                )
+
+            except Exception:
+                pass
 
         return {}
 
@@ -66,12 +82,63 @@ def save_settings(
 
     ensure_config_dir()
 
-    CONFIG_FILE.write_text(
-        json.dumps(
-            settings,
-            indent=2,
+    tmp_file = (
+        CONFIG_FILE.with_suffix(
+            ".tmp"
         )
     )
+
+    backup_file = (
+        CONFIG_FILE.with_suffix(
+            ".bak"
+        )
+    )
+
+    try:
+
+        tmp_file.write_text(
+
+            json.dumps(
+                settings,
+                indent=2,
+            )
+        )
+
+        if CONFIG_FILE.exists():
+
+            backup_file.write_text(
+                CONFIG_FILE.read_text()
+            )
+
+        tmp_file.replace(
+            CONFIG_FILE
+        )
+
+    except Exception as exc:
+
+        try:
+
+            if backup_file.exists():
+
+                CONFIG_FILE.write_text(
+                    backup_file.read_text()
+                )
+
+        except Exception:
+            pass
+
+        raise RuntimeError(
+            f"Unable to save settings: {exc}"
+        ) from exc
+
+    finally:
+
+        if tmp_file.exists():
+
+            try:
+                tmp_file.unlink()
+            except Exception:
+                pass
 
 
 # ==========================================================
