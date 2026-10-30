@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+
 import numpy as np
+
 from materials.air import AIR
 
 
@@ -35,13 +37,28 @@ class Ray:
         #
         # Complex field amplitude
         #
+
         self.complex_amplitude = (
             complex(complex_amplitude)
+        )
+
+        #
+        # Intensity of the root source ray.
+        #
+        # This must remain identical for
+        # all descendants.
+        #
+
+        self.initial_intensity = (
+            abs(
+                self.complex_amplitude
+            ) ** 2
         )
 
         self.branch_id = branch_id
 
         self.geometric_length = 0.0
+
         self.optical_length = 0.0
 
         self.path = [
@@ -57,13 +74,12 @@ class Ray:
         self.phase_errors = []
 
         self.generation = 0
-  
+
         self.current_material = AIR
 
         #
-        # Volume currently containing the ray.
-        #
-        # None means free space.
+        # Volume currently containing
+        # the ray.
         #
 
         self.current_volume = None
@@ -72,13 +88,29 @@ class Ray:
     # utilities
     # ==================================================
 
-    def clone(self):
+    def clone(
+        self,
+    ):
 
-        return copy.deepcopy(self)
+        clone = copy.deepcopy(
+            self
+        )
+
+        #
+        # Explicitly preserve source
+        # reference intensity.
+        #
+
+        clone.initial_intensity = (
+            self.initial_intensity
+        )
+
+        return clone
 
     # ==================================================
     # propagation
     # ==================================================
+
     def propagate(
         self,
         distance,
@@ -106,11 +138,13 @@ class Ray:
         )
 
     # ==================================================
-    # properties
+    # intensity
     # ==================================================
 
     @property
-    def amplitude(self):
+    def amplitude(
+        self,
+    ):
 
         return abs(
             self.complex_amplitude
@@ -119,21 +153,68 @@ class Ray:
     # --------------------------------------------------
 
     @property
-    def phase(self):
+    def intensity(
+        self,
+    ):
+        """
+        Absolute intensity.
+        """
 
         return (
-            2*np.pi
-            * self.optical_length
-            / self.wavelength
-        ) % (2*np.pi)
+            abs(
+                self.complex_amplitude
+            ) ** 2
+        )
 
     # --------------------------------------------------
 
     @property
-    def total_phase(self):
+    def relative_intensity(
+        self,
+    ):
+        """
+        Intensity relative to the
+        original source ray.
+        """
+
+        if (
+            self.initial_intensity
+            <= 0
+        ):
+            return 0.0
 
         return (
-            2*np.pi
+            self.intensity
+            /
+            self.initial_intensity
+        )
+
+    # ==================================================
+    # phase
+    # ==================================================
+
+    @property
+    def phase(
+        self,
+    ):
+
+        return (
+            2 * np.pi
+            * self.optical_length
+            / self.wavelength
+        ) % (
+            2 * np.pi
+        )
+
+    # --------------------------------------------------
+
+    @property
+    def total_phase(
+        self,
+    ):
+
+        return (
+            2 * np.pi
             * self.optical_length
             / self.wavelength
         )
@@ -141,19 +222,23 @@ class Ray:
     # --------------------------------------------------
 
     @property
-    def field(self):
+    def field(
+        self,
+    ):
 
         return (
             self.complex_amplitude
             * np.exp(
-                1j*self.phase
+                1j * self.phase
             )
         )
 
     # --------------------------------------------------
 
     @property
-    def opl(self):
+    def opl(
+        self,
+    ):
 
         return self.optical_length
 
@@ -165,6 +250,7 @@ class Ray:
         self,
         other_ray,
     ):
+
         return (
             self.opl
             - other_ray.opl
@@ -176,19 +262,25 @@ class Ray:
         self,
         other_ray,
     ):
+
         return (
-            2*np.pi
+            2 * np.pi
             * self.opd(other_ray)
             / self.wavelength
-        ) % (2*np.pi)
+        ) % (
+            2 * np.pi
+        )
 
     # ==================================================
     # reporting
     # ==================================================
 
-    def summary(self):
+    def summary(
+        self,
+    ):
 
         print()
+
         print(
             f"===== {self.branch_id} ====="
         )
@@ -222,6 +314,16 @@ class Ray:
         )
 
         print(
+            "Intensity        :",
+            self.intensity
+        )
+
+        print(
+            "Relative intensity :",
+            self.relative_intensity
+        )
+
+        print(
             "Phase            :",
             self.phase
         )
@@ -242,3 +344,19 @@ class Ray:
                 "Termination      :",
                 self.termination_reason
             )
+
+    # ==================================================
+    # representation
+    # ==================================================
+
+    def __repr__(
+        self,
+    ):
+
+        return (
+            f"Ray("
+            f"I={self.relative_intensity:.3e}, "
+            f"generation={self.generation}, "
+            f"branch={self.branch_id}"
+            f")"
+        )

@@ -3,6 +3,11 @@ from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
 
+import matplotlib.cm as cm
+import matplotlib.colors as colors
+
+import config
+
 # ==========================================================
 # Generic utilities
 # ==========================================================
@@ -27,7 +32,37 @@ def _get_axes(view):
 # ==========================================================
 # Rays
 # ==========================================================
+def ray_color(
+    ray,
+):
+    """
+    Color associated with relative intensity.
+    """
 
+    intensity = max(
+        ray.relative_intensity,
+        config.MIN_RELATIVE_INTENSITY,
+    )
+
+    norm = colors.LogNorm(
+        vmin=config.MIN_RELATIVE_INTENSITY,
+        vmax=1.0,
+    )
+
+    #
+    # Matplotlib-compatible access
+    #
+
+    cmap = getattr(
+        cm,
+        config.RAY_COLORMAP,
+    )
+
+    return cmap(
+        norm(
+            intensity
+        )
+    )
 
 def plot_ray(
     ray,
@@ -49,11 +84,12 @@ def plot_ray(
         path[:, i],
         path[:, j],
         "-",
-        lw=1,
-        color="crimson",
-        alpha=0.1,
+        lw=1.5,
+        color=ray_color(ray),
+        alpha=config.RAY_ALPHA,
         zorder=1,
     )
+
 
     return ax
 

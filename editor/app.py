@@ -11,6 +11,9 @@ import warnings
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.path import Path as MplPath
+import matplotlib.cm as cm
+import matplotlib.colors as colors
+
 from scipy.spatial.transform import Rotation
 
 import config
@@ -308,10 +311,10 @@ class OpticalEditorApp:
             figsize=(10, 7),
             dpi=100,
         )
-
+        
         self.figure.subplots_adjust(
             left=0.08,
-            right=0.92,
+            right=0.88,
             bottom=0.08,
             top=0.92,
         )
@@ -319,6 +322,39 @@ class OpticalEditorApp:
         self.axes = self.figure.add_subplot(
             111
         )
+
+        import matplotlib.cm as cm
+        import matplotlib.colors as colors
+
+        self._ray_norm = colors.LogNorm(
+            vmin=config.MIN_RELATIVE_INTENSITY,
+            vmax=1.0,
+        )
+
+        self._ray_cmap = getattr(
+            cm,
+            config.RAY_COLORMAP,
+        )
+
+        self._ray_mappable = cm.ScalarMappable(
+            norm=self._ray_norm,
+            cmap=self._ray_cmap,
+        )
+
+        self._ray_mappable.set_array([])
+
+        self._ray_colorbar = (
+            self.figure.colorbar(
+                self._ray_mappable,
+                ax=self.axes,
+                pad=0.02,
+            )
+        )
+
+        self._ray_colorbar.set_label(
+            "Relative intensity"
+        )
+
         self.canvas = FigureCanvasTkAgg(
             self.figure,
             master=self.geometry_frame,
@@ -1956,6 +1992,7 @@ class OpticalEditorApp:
             fill="both",
             expand=True,
         )
+        
         canvas.draw_idle()
 
         def on_close():
@@ -2327,6 +2364,33 @@ class OpticalEditorApp:
             self._autoscale(
                 projected_limits
             )
+
+        #
+        # Update colorbar
+        #
+
+        self._ray_norm.vmin = (
+            config.MIN_RELATIVE_INTENSITY
+        )
+
+        self._ray_norm.vmax = 1.0
+
+        self._ray_cmap = getattr(
+            cm,
+            config.RAY_COLORMAP,
+        )
+
+        self._ray_mappable.set_norm(
+            self._ray_norm
+        )
+
+        self._ray_mappable.set_cmap(
+            self._ray_cmap
+        )
+
+        self._ray_colorbar.update_normal(
+            self._ray_mappable
+        )
 
         self.canvas.draw_idle()
 

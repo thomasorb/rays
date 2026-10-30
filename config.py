@@ -34,6 +34,11 @@ _DEFAULTS = {
     "GEOMETRY_EPSILON": 1e-6,
 
     "MIN_RELATIVE_INTENSITY": 1e-3,
+
+    "RAY_ALPHA": 0.1,
+
+    "RAY_COLORMAP": "plasma",
+
 }
 
 
