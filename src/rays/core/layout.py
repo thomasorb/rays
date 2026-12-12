@@ -1,0 +1,347 @@
+"""
+Serializable description of an optical layout.
+
+A :class:`Layout` is plain data: a :class:`SourceSpec` and a list of
+:class:`ComponentSpec` (component type name, label, pose, parameters). It can
+be saved to and loaded from JSON, and turned into an
+:class:`~rays.core.system.OpticalSystem` with :meth:`Layout.build_system`.
+
+Component parameters are not hard-coded anywhere: they are read from the
+component's constructor signature (see :mod:`rays.core.components`).
+
+JSON format (``"format": 2``)::
+
+    {
+      "format": 2,
+      "source": {"kind": "bundle", "position": [...], ...},
+      "components": [
+        {"type": "Mirror", "name": "M1", "position": [x, y, z],
+         "rotation_deg": [rx, ry, rz], "params": {"width": 25.0, ...}},
+        ...
+      ]
+    }
+
+Rotations are extrinsic ``"xyz"`` Euler angles in degrees. Materials are
+stored as ``{"name": "BK7", "n": 1.5168}`` (``n`` is only used for
+``"Custom"``). Files written by earlier versions of the editor (flat
+component entries) are converted on load, see :mod:`rays.core.legacy`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import warnings
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+from .components import component_class, component_info
+from .materials import Material, material_from_name, material_to_name
+from .optics.sources import CircularBundleSource, Source
+from .system import OpticalSystem
+
+FORMAT_VERSION = 2
+
+
+# ======================================================================
+# Rotations
+# ======================================================================
+
+
+def rotation_from_degrees(rotation_deg) -> Rotation:
+    return Rotation.from_euler("xyz", rotation_deg, degrees=True)
+
+
+def rotation_to_degrees(rotation: Rotation) -> list[float]:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # gimbal lock warning
+        return rotation.as_euler("xyz", degrees=True).tolist()
+
+
+# ======================================================================
+# Parameter conversion (JSON <-> constructor values)
+# ======================================================================
+
+
+def _param_from_json(kind: str, value):
+    if kind == "material":
+        if isinstance(value, Material):
+            return value
+        if isinstance(value, str):
+            return material_from_name(value)
+        return material_from_name(value["name"], value.get("n"))
+    if kind == "float":
+        return float(value)
+    if kind == "int":
+        return int(value)
+    if kind == "bool":
+        return bool(value)
+    return value
+
+
+def _param_to_json(kind: str, value):
+    if kind == "material":
+        if isinstance(value, Material):
+            name, n = material_to_name(value)
+            return {"name": name, "n": n}
+        return value
+    if kind in ("float", "int"):
+        return float(value) if kind == "float" else int(value)
+    return value
+
+
+def default_params(component_type: str) -> dict:
+    """JSON-ready default parameters of a component type."""
+    info = component_info(component_type)
+    return {
+        p.name: _param_to_json(p.kind, p.default)
+        for p in info.parameters
+        if not p.required
+    }
+
+
+def name_prefix(component_type: str) -> str:
+    """Default label prefix: the capitals of the type (``PlateBeamSplitter`` -> ``PBS``)."""
+    return "".join(re.findall(r"[A-Z]", component_type)) or component_type[:3].upper()
+
+
+# ======================================================================
+# Specs
+# ======================================================================
+
+
+@dataclass
+class SourceSpec:
+    """Source description; ``kind`` is ``"bundle"`` or ``"single"``."""
+
+    kind: str = "bundle"
+    position: list[float] = field(default_factory=lambda: [-50.0, 0.0, 0.0])
+    direction: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0])
+    wavelength: float = 632.8e-9
+    radius: float = 2.0
+    n_rays: int = 31
+    #: Random seed of the bundle sampling; ``None`` draws new rays each trace.
+    seed: int | None = 0
+
+    def build(self):
+        if self.kind == "single":
+            return Source(self.position, self.direction, self.wavelength)
+        if self.kind == "bundle":
+            return CircularBundleSource(
+                position=self.position,
+                direction=self.direction,
+                wavelength=self.wavelength,
+                radius=self.radius,
+                n_rays=self.n_rays,
+                seed=self.seed,
+            )
+        raise ValueError(f"Unknown source kind {self.kind!r}")
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "SourceSpec":
+        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+
+@dataclass
+class ComponentSpec:
+    component_type: str
+    name: str
+    position: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    rotation_deg: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    #: Constructor parameters, JSON-ready. Missing ones take their default.
+    params: dict = field(default_factory=dict)
+
+    @property
+    def rotation(self) -> Rotation:
+        return rotation_from_degrees(self.rotation_deg)
+
+    def build(self):
+        """Instantiate the component (raises ``ValueError`` on invalid parameters)."""
+        info = component_info(self.component_type)
+        kwargs = {}
+        for parameter in info.parameters:
+            if parameter.name in self.params:
+                kwargs[parameter.name] = _param_from_json(
+                    parameter.kind, self.params[parameter.name]
+                )
+        unknown = set(self.params) - set(kwargs)
+        if unknown:
+            raise ValueError(
+                f"{self.name}: unknown parameters for {self.component_type}: "
+                f"{sorted(unknown)}"
+            )
+        return info.cls(
+            name=self.name,
+            position=list(self.position),
+            rotation=self.rotation,
+            **kwargs,
+        )
+
+    @classmethod
+    def from_component(cls, component) -> "ComponentSpec":
+        """Describe an existing component instance."""
+        info = component_info(type(component).__name__)
+        rotation = getattr(component, "rotation", None)
+        return cls(
+            component_type=info.name,
+            name=component.name,
+            position=np.asarray(component.position, dtype=float).tolist(),
+            rotation_deg=(
+                rotation_to_degrees(rotation) if rotation is not None else [0.0] * 3
+            ),
+            params={
+                p.name: _param_to_json(p.kind, getattr(component, p.name))
+                for p in info.parameters
+            },
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "type": self.component_type,
+            "name": self.name,
+            "position": [float(x) for x in self.position],
+            "rotation_deg": [float(x) for x in self.rotation_deg],
+            "params": dict(self.params),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ComponentSpec":
+        return cls(
+            component_type=data["type"],
+            name=data["name"],
+            position=list(data.get("position", [0.0, 0.0, 0.0])),
+            rotation_deg=list(data.get("rotation_deg", [0.0, 0.0, 0.0])),
+            params=dict(data.get("params", {})),
+        )
+
+
+# ======================================================================
+# Layout
+# ======================================================================
+
+
+class Layout:
+    def __init__(self, components=None, source: SourceSpec | None = None):
+        self.components: list[ComponentSpec] = list(components or [])
+        self.source = source if source is not None else SourceSpec()
+
+    # ------------------------------------------------------------------
+    # Editing
+    # ------------------------------------------------------------------
+
+    def component(self, name: str) -> ComponentSpec:
+        for spec in self.components:
+            if spec.name == name:
+                return spec
+        raise KeyError(f"No component named {name!r}")
+
+    def unique_name(self, component_type: str) -> str:
+        prefix = name_prefix(component_type)
+        existing = {spec.name for spec in self.components}
+        index = 1
+        while f"{prefix}{index}" in existing:
+            index += 1
+        return f"{prefix}{index}"
+
+    def add_component(
+        self, component_type: str, name: str | None = None, position=None,
+        rotation_deg=None, **params,
+    ) -> ComponentSpec:
+        """Add a component with default parameters (overridden by ``params``)."""
+        component_class(component_type)  # fail early on unknown types
+        spec = ComponentSpec(
+            component_type=component_type,
+            name=name or self.unique_name(component_type),
+            position=list(position) if position is not None else [0.0, 0.0, 0.0],
+            rotation_deg=list(rotation_deg) if rotation_deg is not None else [0.0] * 3,
+            params={**default_params(component_type), **params},
+        )
+        self.components.append(spec)
+        return spec
+
+    def validate(self):
+        """Raise ``ValueError`` if names are not unique or a component is invalid."""
+        names = [spec.name for spec in self.components]
+        duplicates = {name for name in names if names.count(name) > 1}
+        if duplicates:
+            raise ValueError(f"Component names must be unique: {sorted(duplicates)}")
+        for spec in self.components:
+            spec.build()
+
+    # ------------------------------------------------------------------
+    # Building and tracing
+    # ------------------------------------------------------------------
+
+    def build_system(self) -> OpticalSystem:
+        system = OpticalSystem()
+        system.set_source(self.source.build())
+        system.add(*(spec.build() for spec in self.components))
+        return system
+
+    def scan(
+        self, component_name: str, axis: int, positions, detector_names,
+    ) -> dict:
+        """
+        Move one component along ``axis`` (0, 1, 2 for x, y, z) through
+        absolute ``positions`` (mm) and record detector intensities.
+
+        Returns ``{"positions": array, <detector name>: array, ...}``. The
+        layout is left unchanged.
+        """
+        spec = self.component(component_name)
+        original = list(spec.position)
+        results = {name: [] for name in detector_names}
+        try:
+            for value in positions:
+                spec.position[axis] = float(value)
+                system = self.build_system()
+                system.trace()
+                for name in detector_names:
+                    results[name].append(system.detector_by_name(name).intensity)
+        finally:
+            spec.position = original
+        return {
+            "positions": np.asarray(positions, dtype=float),
+            **{name: np.asarray(values) for name, values in results.items()},
+        }
+
+    # ------------------------------------------------------------------
+    # Serialization
+    # ------------------------------------------------------------------
+
+    def to_dict(self) -> dict:
+        return {
+            "format": FORMAT_VERSION,
+            "source": self.source.to_dict(),
+            "components": [spec.to_dict() for spec in self.components],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Layout":
+        if data.get("format", 1) < FORMAT_VERSION:
+            from .legacy import convert_v1
+
+            data = convert_v1(data)
+        return cls(
+            components=[ComponentSpec.from_dict(item) for item in data["components"]],
+            source=SourceSpec.from_dict(data["source"]),
+        )
+
+    def save_json(self, path):
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2))
+
+    @classmethod
+    def load_json(cls, path) -> "Layout":
+        return cls.from_dict(json.loads(Path(path).read_text()))
+
+    @classmethod
+    def from_components(cls, components, source: SourceSpec | None = None) -> "Layout":
+        """Describe a list of component instances as a layout."""
+        return cls([ComponentSpec.from_component(c) for c in components], source)

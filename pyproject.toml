@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rays"
+version = "0.2.0"
+description = "Coherent non-sequential ray tracing of planar interferometers"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "matplotlib"]
+
+[project.optional-dependencies]
+gui = ["ttkbootstrap"]
+test = ["pytest"]
+
+[project.scripts]
+rays-editor = "rays.gui:launch_optical_editor"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

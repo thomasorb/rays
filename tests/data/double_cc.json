@@ -1,0 +1,216 @@
+{
+  "source": {
+    "kind": "bundle",
+    "position": [
+      -20.0,
+      0.0,
+      -19.0
+    ],
+    "direction": [
+      1.0,
+      0.0,
+      1.0
+    ],
+    "wavelength": 6.328e-07,
+    "radius": 1.0,
+    "n_rays": 11
+  },
+  "components": [
+    {
+      "component_type": "Detector",
+      "name": "DET1",
+      "position": [
+        -22.0,
+        0.0,
+        -37.0
+      ],
+      "rotation_deg": [
+        0.0,
+        45.0,
+        0.0
+      ],
+      "width": 3.6,
+      "height": 3.6,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "Detector",
+      "name": "DET2",
+      "position": [
+        27.0,
+        0.0,
+        -37.0
+      ],
+      "rotation_deg": [
+        0.0,
+        -45.0,
+        0.0
+      ],
+      "width": 3.6,
+      "height": 3.6,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "CornerCube",
+      "name": "CC1",
+      "position": [
+        -17.0,
+        -0.0,
+        45.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "width": 22.9,
+      "height": 10.0,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "CircularPlateBeamSplitter",
+      "name": "BSW24",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        180.0,
+        90.0,
+        180.0
+      ],
+      "width": 50.8,
+      "height": 25.0,
+      "thickness": 8.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "BK7",
+      "material1_n": 1.5168,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.5,
+      "T": 0.5,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "Mirror",
+      "name": "M1",
+      "position": [
+        -52.0,
+        0.0,
+        45.0
+      ],
+      "rotation_deg": [
+        0.0,
+        -67.5,
+        0.0
+      ],
+      "width": 25.0,
+      "height": 25.0,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "Mirror",
+      "name": "M2",
+      "position": [
+        56.0,
+        0.0,
+        45.0
+      ],
+      "rotation_deg": [
+        0.0,
+        67.5,
+        0.0
+      ],
+      "width": 25.0,
+      "height": 25.0,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    },
+    {
+      "component_type": "CornerCube",
+      "name": "CC2",
+      "position": [
+        18.0,
+        0.0,
+        45.0
+      ],
+      "rotation_deg": [
+        0.0,
+        180.0,
+        0.0
+      ],
+      "width": 22.9,
+      "height": 10.0,
+      "thickness": 5.0,
+      "material": "BK7",
+      "material_n": 1.5,
+      "material1": "Air",
+      "material1_n": 1.0,
+      "material2": "Air",
+      "material2_n": 1.5,
+      "R": 0.0,
+      "T": 1.0,
+      "back_R": 0.0,
+      "back_T": 1.0,
+      "phase_reflection": 1.5707963267948966
+    }
+  ]
+}

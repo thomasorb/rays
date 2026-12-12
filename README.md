@@ -1,222 +1,318 @@
 # rays
 
-Sequential-free, coherent 3D ray tracer for planar optics, built to model
-Michelson interferometers (plate beam splitters, compensators, flat mirrors,
-corner cubes, detectors). There are no curved surfaces or lenses yet.
+Coherent, non-sequential 3D ray tracer for planar optics, built to model
+Michelson-type interferometers: plate beam splitters, compensators, flat
+mirrors, corner cubes, apertures and detectors. There are no curved surfaces
+or lenses yet.
 
-Every ray carries a complex amplitude and an optical path length (OPL).
-At each interface a ray is split into a reflected and a transmitted child,
-so all the paths of an interferometer are followed. Detectors then sum the
-fields of rays that come from the same source sample, which gives
-interference.
+Every ray carries a complex amplitude and an optical path length (OPL). At
+each interface it splits into a reflected and a transmitted child, so all the
+paths through the instrument are followed. Detectors add the fields of rays
+coming from the same source sample, which produces the interference.
 
-The project ships a Tkinter editor (`editor/`) to build an optical layout
-by hand, trace it and look at the result in three orthogonal views.
+The code is split in three layers that only depend on the layers above them
+in this list:
 
-> This README describes the code as it is on branch `main`
-> (commit `fd806ec`). See [Known issues](#known-issues) before relying on
-> absolute phases or intensities.
+| Package | Role | Depends on |
+| --- | --- | --- |
+| `rays.core` | Physics: geometry, materials, components, tracing, layouts | numpy, scipy |
+| `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
+| `rays.gui` | Tkinter editor | `rays.core`, `rays.viz`, ttkbootstrap |
 
-## Running
+`rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
 
-There is no package to install: run everything from the `rays/` folder,
-which must be on `sys.path`.
-
-```bash
-cd rays
-python run.py          # opens the editor
-```
-
-Dependencies: `numpy`, `scipy`, `matplotlib`, `tkinter` (editor only),
-`tqdm` (only for `OpticalSystem.trace(verbose=True)`), `pytest` (tests).
+## Installation and launch
 
 ```bash
-PYTHONPATH=. python -m pytest tests
+pip install -e ".[gui,test]"     # from the repository root
+rays-editor                      # or: python -m rays.gui
 ```
 
-## Layout
+Without installing: `python run.py` starts the editor, and the tests run with
+`python -m pytest` (the test configuration adds `src/` to the path).
 
-| Folder / file | Role |
-| --- | --- |
-| `geometry/` | `Transform` (position + rotation, local/world conversions), `Plane` (ray-plane intersection) |
-| `materials/` | `Material` base, `ConstantIndex`, `SellmeierMaterial`, `BK7`, `FusedSilica`, `AIR` singleton |
-| `optics/` | Optical elements, sources, detector, wavefront errors |
-| `tracing/` | `Ray`, `RayBundle`, `Tracer` (nearest-intersection engine) |
-| `system/` | `OpticalSystem`: holds elements, detectors and the source; runs the trace |
-| `architectures/` | Scripted layouts: `ClassicMichelson`, `CornerCubeMichelson` |
-| `plotting/views.py` | Matplotlib views of systems, rays, detector spots, histograms |
-| `editor/` | Tkinter GUI, component registry, layout model (JSON save/load) |
-| `config.py` | Numerical defaults, overridable from `~/.config/rays/editor.json` |
-| `logger.py` | Debug logging hook (the editor plugs its console into it) |
-
-## Physics model
-
-- **Rays** (`tracing/ray.py`): origin, unit direction, wavelength, complex
-  amplitude, geometric and optical length, current material and current
-  volume. `ray.field = complex_amplitude * exp(i * 2π * OPL / λ)`.
-- **Branches**: each child ray appends `.R` or `.T` to its parent's
-  `branch_id` (for example `root.17.T.R.T`). The second token identifies the
-  source sample, which is how detectors know which rays must interfere.
-- **Interfaces** (`optics/base_optical_interface.py`): Snell refraction,
-  specular reflection; amplitudes are multiplied by `sqrt(R)` (with a phase
-  `phase_reflection`, π/2 by default) and `sqrt(T)`. A ray is stopped when
-  `|amplitude|² < config.MIN_RELATIVE_INTENSITY` or when its generation
-  reaches the interface's `max_generation_depth`.
-- **Volumes** (`optics/optical_volume.py` and subclasses): a thick plate is
-  two interfaces sharing a `parent_volume`. Rays inside a volume are killed
-  when their next intersection lies outside it.
-- **Tracer** (`tracing/tracer.py`): at every step, finds the nearest element
-  hit by the ray among all elements (order independent), propagates the ray
-  and calls `element.interact(ray)`, which returns the child rays.
-- **Detector** (`optics/detector.py`): records each hit (local position,
-  OPL, field) and stops the ray. `intensity` sums the fields per source
-  sample, then sums `|E|²`; `power` is the incoherent sum; `visibility` is
-  `Σ|ΣE| / ΣΣ|E|`.
-- **Wavefront errors** (`optics/figure_error.py`,
-  `optics/zernike_figure_error.py`): optional OPD maps attached to an
-  element through `OpticalElement(wavefront_error=...)`;
-  `OpticalSystem.run_monte_carlo` re-draws them between traces.
-
-### Units
-
-Positions and sizes are in millimetres (editor labels). Wavelengths are in
-metres (`632.8e-9` by default; Sellmeier formulas convert to µm). See
-known issue 1.
-
-## Python API
+## Quick start
 
 ```python
-import editor  # must be imported first, see known issue 3
+from scipy.spatial.transform import Rotation as R
 
-from scipy.spatial.transform import Rotation
-
-from system.optical_system import OpticalSystem
-from optics.bundle_source import CircularBundleSource
-from optics.plate_beamsplitter import PlateBeamSplitter
-from optics.mirror import Mirror
-from optics.detector import Detector
-from materials.bk7 import BK7
+from rays.core import (
+    BK7, CircularBundleSource, Detector, Mirror, OpticalSystem, PlateBeamSplitter,
+)
+from rays.viz import plot_system
 
 system = OpticalSystem()
 system.set_source(CircularBundleSource(
     position=[-50, 0, 0], direction=[1, 0, 0],
-    wavelength=632.8e-9, radius=2.0, n_rays=31,
+    wavelength=632.8e-9, radius=2.0, n_rays=31, seed=0,
 ))
-
-bs = PlateBeamSplitter(
-    name="BS", position=[0, 0, 0],
-    rotation=Rotation.from_euler("y", 45, degrees=True),
-    thickness=5, width=25, height=25, material=BK7(),
+system.add(
+    PlateBeamSplitter("BS", [0, 0, 0], R.from_euler("y", 135, degrees=True),
+                      thickness=5, material=BK7()),
+    Mirror("M1", [0, 0, 50]),
+    Mirror("M2", [50, 0, 0], R.from_euler("y", -90, degrees=True)),
+    Detector("DET1", [-50, 0, 0], R.from_euler("y", -90, degrees=True)),
+    Detector("DET2", [0, 0, -50]),
 )
-bs.add_to_system(system)          # volumes add their two interfaces
-
-system.add_element(Mirror(name="M1", position=[50, 0, 0],
-                          rotation=Rotation.from_euler("y", 90, degrees=True),
-                          width=25, height=25))
-system.add_element(Mirror(name="M2", position=[0, 0, 50],
-                          width=25, height=25))
-system.add_detector(Detector(name="DET", position=[0, 0, -50],
-                             width=25, height=25))
 
 rays = system.trace()
-det = system.detector_by_name("DET")
+det = system.detector_by_name("DET2")
 print(det.intensity, det.power, det.visibility)
+plot_system(system, rays, view="xz")
 ```
 
-The easiest way to get a working layout is the editor model:
+Layouts (what the editor saves) can be used from scripts too:
 
 ```python
-from editor.model import OpticalArchitectureModel
+import numpy as np
 
-model = OpticalArchitectureModel()          # classic Michelson
-# or OpticalArchitectureModel.load_json("design.json")
-system = model.build_system()
+from rays.core.layout import Layout
+from rays.presets import classic_michelson
+
+layout = classic_michelson()                  # or Layout.load_json("design.json")
+system = layout.build_system()
 system.trace()
+
+# Interferogram: move M2 along x by ±2.5 wavelengths (positions in mm).
+x0 = layout.component("M2").position[0]
+scan = layout.scan("M2", axis=0, positions=x0 + np.linspace(-1.6e-3, 1.6e-3, 101),
+                   detector_names=["DET1", "DET2"])
 ```
 
-### Main classes
+See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 
-| Class | Module | Constructor | Notes |
-| --- | --- | --- | --- |
-| `OpticalSystem` | `system.optical_system` | `()` | `set_source`, `add_element`, `add_detector`, `trace(verbose=False)`, `report`, `total_intensity`, `total_power`, `detector_by_name`, `run_monte_carlo(n_iter, det1, det2)` |
-| `Source` | `optics.source` | `position, direction, wavelength` | One ray, `branch_id="root"` |
-| `CircularBundleSource` | `optics.bundle_source` | `position, direction, wavelength, radius, n_rays` | Amplitude `1/sqrt(n_rays)` per ray |
-| `OpticalInterface` | `optics.optical_interface` | `material1, material2, R, T, phase_reflection, width, height, position, rotation, name` | Rectangular partially reflecting surface |
-| `Mirror` | `optics.mirror` | as `OpticalInterface`, R=1, T=0 | |
-| `BeamSplitter` | `optics.beamsplitter` | `R, T, width, height, ...` | Zero-thickness splitter |
-| `CircularBeamSplitter` | `optics.circular_beamsplitter` | `R, T, diameter, ...` | |
-| `Window` / `Compensator` | `optics.window` / `optics.compensator` | `name, position, rotation, thickness, width, height, material, front_R, front_T, back_R, back_T` | Thick plate |
-| `PlateBeamSplitter` | `optics.plate_beamsplitter` | `name, position, rotation, thickness, width, height, material, wedge_angle_deg, R, T, back_R, back_T` | Thick plate, coated front face |
-| `CircularPlateBeamSplitter` | `optics.circular_plate_beamsplitter` | same with `diameter` | |
-| `CornerCube` | `optics.corner_cube` | `name, position, aperture, optical_axis` | Assembly of three mirrors; use `add_to_system` |
-| `Detector` | `optics.detector` | `width, height, position, rotation, name` | |
-| `ConstantIndex`, `SellmeierMaterial`, `BK7`, `FusedSilica`, `AIR` | `materials.*` | | `material.n(wavelength_m)` |
+## Units and conventions
 
-### Plotting
+* **Lengths** (positions, sizes, OPL) are in **millimetres**.
+* **Wavelengths** and **wavefront errors (OPD maps)** are in **metres**.
+  `rays.core.units` converts between the two.
+* Every surface lies in the plane `z = 0` of its local frame; its normal is
+  local `+z`. A component is placed by a `position` and a scipy `Rotation`;
+  layouts store rotations as extrinsic `"xyz"` Euler angles in degrees.
+* A thick plate's `position` is the centre of its front face; the back face is
+  `thickness` further along the front normal, optionally tilted by
+  `wedge_angle_deg` about the local y axis.
+* A corner cube's `position` is its vertex; it looks along the local `+x`
+  axis of its rotation (the direction of the incoming beam).
 
-`plotting.views`: `plot_system(tracer, rays, view="xz")`,
-`plot_system_3views(tracer, rays)`, `plot_ray`, `plot_overlay`,
-`plot_detector_spots(xs, ys)`, `plot_opl_histogram`, `plot_phase_histogram`.
-Views are `"xy"`, `"xz"`, `"yz"`.
+## Physics model
 
-## Editor
+* **Rays** (`rays.core.tracing.Ray`): origin, unit direction, wavelength,
+  complex amplitude, geometric and optical lengths, current medium and
+  current thick element. `ray.field = amplitude · exp(2iπ·OPL/λ)`.
+* **Branches**: a source ray is called `root.<i>` (its sample index); each
+  child appends `.R` or `.T`, e.g. `root.17.T.R.T`.
+* **Interfaces** (`rays.core.optics.interfaces`): Snell refraction and
+  specular reflection; amplitudes are multiplied by `sqrt(R)·exp(i·φ)` (φ =
+  `phase_reflection`, π/2 by default) and `sqrt(T)`. On total internal
+  reflection the power that cannot be transmitted is reflected. Materials are
+  compared by value, so separately created `BK7()` instances are the same
+  medium.
+* **Thick elements** (`rays.core.optics.volumes`): two interfaces sharing a
+  volume. A ray inside the volume whose next hit lies outside it (through a
+  side) is stopped.
+* **Tracer** (`rays.core.tracing.Tracer`): at every step, finds the nearest
+  surface among all surfaces (order independent), propagates the ray and lets
+  the surface produce the children. After an interaction a ray steps
+  `GEOMETRY_EPSILON` off the surface; that step is counted in its path
+  lengths.
+* **Stopping rules**: a ray stops at a detector or an aperture stop, when it
+  leaves the system, when its intensity *relative to its source ray* drops
+  below `MIN_RELATIVE_INTENSITY`, after `MAX_RAY_GENERATION_DEPTH` splits,
+  when the source ray reaches `MAX_INTERACTIONS_PER_RAY` interactions, or
+  when components overlap so that the ray's medium is on neither side of the
+  surface it reaches. Every finished ray is returned with its
+  `termination_reason`.
+* **Detector** (`rays.core.optics.detector`): records each hit (local
+  position, OPL, field). `intensity = Σ_samples |Σ_hits E|²` (coherent within
+  a source sample), `power = Σ|E|²` (incoherent), `visibility =
+  Σ|ΣE| / ΣΣ|E|`.
+* **Sources**: `Source` (one ray of intensity 1) and `CircularBundleSource`
+  (`n_rays` parallel rays uniformly spread over a disc, total intensity 1;
+  with a `seed`, every trace uses the same rays).
+* **Wavefront errors**: `FigureError` (random piston) and
+  `ZernikeFigureError` (low-order Zernike map), attached with
+  `wavefront_error=`. The OPD at the hit point is added to the ray's OPL;
+  `OpticalSystem.run_monte_carlo` draws a new error before each trace.
 
-`python run.py` opens the editor. It reloads the last layout from
-`~/.config/rays/editor.json`, which also stores window state and the
-values of `config.py` changed from the configuration panel.
+## Components
 
-Components available in the editor are declared by one JSON file each in
-`editor/component_definitions/` (`type`, `module`, `class`, `prefix`,
-`color`, `add_mode`, `rotation_mode`, `constructor_map`, `defaults`,
-`fields`). `editor/registry.py` loads them at import time.
+| Component | Parameters (besides `name`, `position`, `rotation`) |
+| --- | --- |
+| `Mirror` | `width`, `height` |
+| `BeamSplitter` (thin) | `width`, `height`, `R`, `T` |
+| `CircularBeamSplitter` (thin) | `diameter`, `R`, `T` |
+| `OpticalInterface` | `width`, `height`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
+| `CircularOpticalInterface` | `diameter`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
+| `PlateBeamSplitter` | `thickness`, `width`, `height`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
+| `CircularPlateBeamSplitter` | `thickness`, `diameter`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
+| `Window`, `Compensator` | `thickness`, `width`, `height`, `material`, `front_R`, `front_T`, `back_R`, `back_T` |
+| `CornerCube` | `aperture` |
+| `Aperture` (stop) | `diameter` (hole), `outer_diameter` |
+| `Detector` | `width`, `height` |
 
-Layouts are saved as JSON: a `source` (`SourceSpec`) and a list of
-`components` (`ComponentSpec`).
+This table is just the constructor signatures: `rays.core.describe(cls)`
+returns the same information, and the editor builds its panels from it.
+
+### Adding a component
+
+Write a class deriving from `Component` (usually through one of the
+existing bases) in any module of `src/rays/core/optics/`. That is all: it is
+registered automatically, appears in the editor's "Add" list, gets a
+parameter panel, is drawn, can be picked, and is saved in layouts.
+
+```python
+# src/rays/core/optics/lossy_mirror.py
+from ..geometry import RectangularAperture
+from ..materials import AIR
+from .interfaces import DEFAULT_PHASE_REFLECTION, Interface
+
+
+class LossyMirror(Interface):
+    """Rectangular mirror that reflects only a fraction R of the light."""
+
+    def __init__(
+        self,
+        name=None,
+        position=None,
+        rotation=None,
+        width: float = 25.0,
+        height: float = 25.0,
+        R: float = 0.9,
+    ):
+        super().__init__(name, position, rotation)
+        self.width, self.height = float(width), float(height)
+        self.aperture = RectangularAperture(self.width, self.height)
+        self._init_interface(AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION)
+```
+
+The contract (see `rays.core.components`):
+
+1. The constructor takes `name`, `position`, `rotation`, then keyword
+   parameters with a **type annotation** (`float`, `int`, `bool`, `str` or
+   `Material`) and a **default**. Only those parameters are shown in the
+   editor; others (e.g. `wavefront_error`) stay available from Python.
+2. Each parameter is stored on `self` under the same name.
+3. Invalid values raise `ValueError` in the constructor (the editor shows
+   the message).
+4. The component implements `add_to_system(system)` (single surfaces inherit
+   it) and `outlines()` (surfaces inherit it from their aperture).
+5. An intermediate base class that should not be offered in the editor is
+   declared with `class MyBase(Component, abstract=True)`.
+
+Optional display hints live in `rays.viz.style.COMPONENT_COLORS` (a stable
+colour is chosen otherwise) and parameter labels in
+`rays.gui.component_panel` (units are guessed from the name:
+`width`/`height`/`thickness`/`diameter`/`aperture` in mm, `*_deg` in
+degrees).
+
+## Layout files
+
+`Layout.save_json` writes:
+
+```json
+{
+  "format": 2,
+  "source": {"kind": "bundle", "position": [-50, 0, 0], "direction": [1, 0, 0],
+             "wavelength": 6.328e-07, "radius": 2.0, "n_rays": 31, "seed": 0},
+  "components": [
+    {"type": "Mirror", "name": "M1", "position": [0, 0, 50],
+     "rotation_deg": [0, 0, 0], "params": {"width": 25.0, "height": 25.0}}
+  ]
+}
+```
+
+Materials are written as `{"name": "BK7", "n": 1.5168}`; `n` only matters
+for `"Custom"`. Files saved by the previous editor (flat records, no
+`"format"` key) are converted when loaded (`rays.core.legacy`), keeping only
+the fields that version actually used. Saving them again writes format 2,
+which the previous version cannot read.
 
 ## Configuration
 
-`config.py` exposes, as module attributes:
+`rays.core.config.config` holds the tracing settings, `rays.viz.style.style`
+the display ones. Both are in-memory objects:
 
-| Name | Default | Meaning |
+```python
+from rays.core.config import config
+config.update(MIN_RELATIVE_INTENSITY=1e-4)
+```
+
+| Setting | Default | Meaning |
 | --- | --- | --- |
-| `MAX_RAY_GENERATION_DEPTH` | 1000 | Max splits per ray on an interface |
-| `MAX_BS_RAY_GENERATION_DEPTH` | 10 | Same for zero-thickness beam splitters |
-| `DEFAULT_R`, `DEFAULT_T` | 0.0, 1.0 | Default interface coefficients |
-| `DEFAULT_BEAMSPLITTER_R`, `DEFAULT_BEAMSPLITTER_T` | 0.5, 0.5 | |
-| `GEOMETRY_EPSILON` | 1e-6 | Offset applied after each interaction |
-| `MIN_RELATIVE_INTENSITY` | 1e-3 | Rays below this intensity are stopped |
-| `RAY_ALPHA`, `RAY_COLORMAP` | 0.1, `"plasma"` | Display only |
+| `MAX_RAY_GENERATION_DEPTH` | 1000 | Splits along one branch before the ray is stopped |
+| `MAX_INTERACTIONS_PER_RAY` | 1000 | Interactions traced per source ray (all descendants) |
+| `GEOMETRY_EPSILON` | 1e-6 mm | Step off a surface after an interaction; inside-volume tolerance |
+| `MIN_RELATIVE_INTENSITY` | 1e-3 | Rays fainter than this fraction of their source ray are stopped |
+| `RAY_ALPHA` (display) | 0.1 | Ray opacity |
+| `RAY_COLORMAP` (display) | `"plasma"` | Colormap of the relative intensity |
 
-Values saved in `~/.config/rays/editor.json` override these defaults,
-including when the physics is used from a script.
+The editor saves these values (and its window state) in
+`~/.config/rays/editor.json` and loads them at start-up; the core never
+reads that file.
 
-## Known issues
+## Editor
 
-These were found while writing this README; none is fixed on `main` yet.
+* **File**: new, new from preset, open, save, save as. The last layout is
+  reopened at start-up.
+* **Canvas**: click a component to select it, drag to move it,
+  shift-drag to rotate it about the axis normal to the view; drag the empty
+  background to pan, scroll to zoom; drag the source star to move it.
+* **Component panel**: generated from the component's parameters.
+* **Trace panel**: source settings (single ray or bundle, random seed; leave
+  the seed empty for new rays at each trace) and the Trace button. The debug
+  console reports detector intensities and how rays ended.
+* **Move scan**: moves one component along an axis and plots two detector
+  intensities.
+* **Config tab**: tracing and display settings.
 
-1. **Unit mismatch in phases.** OPL is in millimetres but `Ray.phase`
-   divides it by the wavelength in metres, so phases are computed as if
-   λ were 1000 times shorter. Interference patterns have the right shape but
-   the wrong OPD scale.
-2. **No interference with a single-ray `Source`.** Its rays are named
-   `root.R...`/`root.T...`, so `Detector.hit_groups` puts each arm in its
-   own group and `intensity` equals `power`. Bundles (`root.<i>...`) work.
-3. **The physics cannot be imported on its own.** `optics/*` imports
-   `config`, which imports `editor.settings`, which imports the whole
-   editor, which imports `optics` again: `import optics.mirror` alone fails
-   with a circular import. Importing `editor` first works around it.
-4. **Intensity threshold is absolute.** The stop test compares
-   `|amplitude|²` (not the intensity relative to the source ray) to
-   `MIN_RELATIVE_INTENSITY`. With `CircularBundleSource`, each ray starts at
-   `1/n_rays`, so with the default 1e-3 every ray is stopped at the first
-   interface as soon as `n_rays > 1000`.
-5. **Rays at `max_generation_depth` go through the element unchanged**
-   instead of being stopped.
-6. **`Tracer.trace` drops the remaining rays silently** when
-   `max_interactions` is reached.
-7. **Total internal reflection loses energy**: when refraction is
-   impossible, only the `R` part is reflected.
-8. Editor-only fields: `back_R`/`back_T` are validated in the editor but
-   never passed to `PlateBeamSplitter`; `phase_reflection` is never passed.
-9. `tests/test_editor_model.py::test_add_component_sets_expected_defaults`
-   expects a detector rotated by -90° by default; the editor now uses 0°.
+## Tests
+
+```bash
+python -m pytest
+```
+
+* `test_registry.py`: discovery, introspection, the core imports neither
+  matplotlib nor tkinter.
+* `test_layout.py`: old and new layout files, round trips, validation.
+* `test_physics.py`: interference of a single-ray Michelson, fringe period,
+  large bundles, thresholds, total internal reflection, wavefront errors.
+* `test_regression.py`: detector results of the presets and of the designs in
+  `tests/data/` must not change. After an intended physics change, run
+  `python tests/test_regression.py` to regenerate the reference.
+* `test_gui.py`: editor smoke test in a hidden window (skipped without a
+  display).
+
+## Changes from the first version
+
+Results of the old version are reproduced exactly when the old behaviours
+listed below are emulated (checked on the presets and the four designs in
+`tests/data/`). Tracing is about 5 times faster: configuration values are no
+longer read from disk at every interaction, debug logging is off by default,
+and rays are no longer deep-copied.
+
+Physics fixes:
+
+1. Phases used OPL in mm divided by a wavelength in m: phases were computed
+   for a wavelength 1000 times too short. A compensated Michelson at zero
+   OPD now gives exactly 0 and 1 on its two outputs.
+2. A single-ray `Source` never interfered (its two arms ended up in
+   different detector groups).
+3. The intensity threshold was absolute: with the default 1e-3, bundles of
+   more than 1000 rays were stopped at the first surface. It is now relative
+   to the source ray.
+4. Rays that reached the generation limit went through the surface
+   unchanged; they are now stopped.
+5. Rays still in flight when the interaction limit was reached disappeared;
+   they are now returned, stopped.
+6. Total internal reflection lost the power that could not be transmitted.
+7. Wavefront errors were never applied (`run_monte_carlo` had no effect).
+8. The offset applied after each interaction was not counted in the OPL
+   (about 1 nm per surface).
+9. Materials were compared by identity: a ray in one `BK7()` could not
+   leave through an interface built with another `BK7()` instance.
+
+Other fixes: `OpticalInterface` could not be built from the editor
+(materials were passed as text); shift-drag rotation crashed (missing
+import); bundles were drawn at random at every trace, which made move scans
+noisy (sources now have a seed).
