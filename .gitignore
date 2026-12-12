@@ -1,0 +1,12 @@
+# Editor backups
+*~
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Test caches
+.pytest_cache/
