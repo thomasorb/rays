@@ -4,11 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from plotting.editor import (
-    ComponentSpec,
-    OpticalArchitectureModel,
-    SourceSpec,
-)
+from editor.model import OpticalArchitectureModel
+from editor.specs import ComponentSpec, SourceSpec
 
 
 class OpticalEditorModelTests(

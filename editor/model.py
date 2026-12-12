@@ -247,11 +247,15 @@ class OpticalArchitectureModel:
             # Material conversion
             #
 
-            if spec_name == "material":
+            # Material fields ("material", "material1",
+            # "material2") are stored as names in the spec
+            # and must be turned into Material objects;
+            # the custom index lives in "<field>_n".
+            if spec_name in ("material", "material1", "material2"):
 
                 value = _build_material(
-                    spec.material,
-                    spec.material_n,
+                    value,
+                    getattr(spec, f"{spec_name}_n"),
                 )
 
             kwargs[
