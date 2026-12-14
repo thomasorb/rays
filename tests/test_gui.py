@@ -1,4 +1,4 @@
-"""Editor smoke test, run in a hidden window (skipped without a display)."""
+"""Editor smoke tests (skipped without PyQt6 or a display)."""
 
 import os
 
@@ -6,112 +6,138 @@ import pytest
 
 from conftest import DATA
 
-tb = pytest.importorskip("ttkbootstrap")
+pytest.importorskip("PyQt6")
 if not os.environ.get("DISPLAY") and os.name != "nt":
     pytest.skip("no display available", allow_module_level=True)
 
+DESIGNS = DATA.parents[3] / "Instrumentation" / "IRFTS" / "designs"
+
 
 @pytest.fixture
-def app(monkeypatch, tmp_path):
+def window(monkeypatch, tmp_path):
     from rays.gui import settings
 
     # Never touch the user's ~/.config/rays/editor.json.
     monkeypatch.setattr(settings, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(settings, "CONFIG_FILE", tmp_path / "editor.json")
-    from rays.gui import app as app_module
-    from rays.gui import component_panel
-    from rays.gui.app import OpticalEditorApp
+    from rays.gui.app import application
+    from rays.gui.window import EditorWindow
+
+    app = application()
 
     # Error dialogs would block a headless test: turn them into failures.
-    def fail(title, message):
+    def fail(self, title, message):
         raise AssertionError(f"{title}: {message}")
 
-    for module in (app_module, component_panel):
-        monkeypatch.setattr(module.messagebox, "showerror", fail)
-
-    root = tb.Window()
-    root.withdraw()
-    editor = OpticalEditorApp(root=root)
+    monkeypatch.setattr(EditorWindow, "_error", fail)
+    editor = EditorWindow()
     yield editor
-    root.destroy()
+    editor.close()
+    app.processEvents()
 
 
-def test_every_registered_component_can_be_added_and_edited(app):
+def test_every_registered_component_can_be_added_and_edited(window):
     from rays.core.components import component_names
 
     for name in component_names():
-        app.add_type_var.set(name)
-        app._add_component()
-        assert app.model.components[app.selected_index].component_type == name
-        app._show_component_panel()
-        app._apply_component_changes()
-    app._trace_rays()
-    assert app.current_rays
+        window.add_type_combo.setCurrentText(name)
+        window._add_component()
+        assert window.model.components[window.selected_index].component_type == name
+        window._show_component_panel()
+        window._apply_component_changes()
+    window._trace_rays()
+    assert window.current_rays
 
 
-def test_legacy_design_loads_traces_and_renders(app):
-    from rays.core.layout import Layout
-
-    app.model = Layout.load_json(DATA / "yang.json")
-    app._rebuild_system()
-    app._trace_rays()
+def test_legacy_design_loads_traces_and_renders(window):
+    window._load_architecture(DATA / "yang.json")
+    window._trace_rays()
     for view in ("xy", "xz", "yz"):
-        app._set_view(view)
-    assert app.current_rays
+        window._set_view(view)
+    assert window.current_rays
+    assert window.current_file.endswith("yang.json")
 
 
-def test_material_edit_from_the_panel(app):
-    index = [s.name for s in app.model.components].index("BS")
-    app.selected_index = index
-    app._show_component_panel()
-    app.component_vars["material"].set("Custom")
-    app.component_vars["material.n"].set(1.6)
-    app._apply_component_changes()
-    assert app.model.components[index].params["material"] == {"name": "Custom", "n": 1.6}
+def test_material_edit_from_the_panel(window):
+    index = [s.name for s in window.model.components].index("BS")
+    window.selected_index = index
+    window._show_component_panel()
+    window.component_vars["material"].set("Custom")
+    window.component_vars["material.n"].set(1.6)
+    window._apply_component_changes()
+    assert window.model.components[index].params["material"] == {"name": "Custom", "n": 1.6}
 
 
-def test_3d_view_shows_components_and_rays(app):
-    pytest.importorskip("pyvista")
-    app._trace_rays()
-    app._set_view("3d")
-    assert app.current_view == "3d"
-    app.root.update()
-    assert app.view_3d.plotter.renderer.actors
-    app.view_3d.rotate(30, 10)
-    app.view_3d.pan(5, 5)
-    app.view_3d.zoom(1.2)
-    app.root.update()
-    # Click on the beam splitter: it gets selected in the panel.
-    view = app.view_3d
-    view._render()
-    renderer = view.plotter.renderer
-    renderer.SetWorldPoint(*app.system.component_by_name("BS").position, 1.0)
+def test_trace_settings_and_move_scan(window):
+    window._show_trace_panel()
+    window.trace_vars["n_rays"].set(7)
+    window.trace_vars["seed"].set("")
+    assert window._apply_trace_settings()
+    assert window.model.source.n_rays == 7 and window.model.source.seed is None
+    window._show_move_panel()
+    window.move_vars["points"].set(3)
+    window._run_move_scan()
+    assert window.move_result_window is not None
+
+
+def test_invalid_value_is_rejected(window, monkeypatch):
+    from rays.gui.window import EditorWindow
+
+    errors = []
+    monkeypatch.setattr(EditorWindow, "_error", lambda self, title, message: errors.append(title))
+    window.selected_index = 0
+    window._show_component_panel()
+    before = window.model.components[0].position
+    window.component_vars["position_x"].set("abc")
+    window._apply_component_changes()
+    assert errors and window.model.components[0].position == before
+
+
+def test_3d_view_selects_by_clicking(window):
+    pytest.importorskip("pyvistaqt")
+    from PyQt6.QtWidgets import QApplication
+
+    window.show()  # the render window needs a real size to pick
+    window._trace_rays()
+    window._set_view("3d")
+    assert window.current_view == "3d"
+    QApplication.processEvents()
+    view = window.view_3d
+    view.render()
+    renderer = view.renderer
+    renderer.SetWorldPoint(*window.system.component_by_name("BS").position, 1.0)
     renderer.WorldToDisplay()
     x, y, _ = renderer.GetDisplayPoint()
-    assert view.pick(int(x), view._size[1] - 1 - int(y)) == "BS"
-    app._on_pick_3d("BS")
-    assert app._selected_name() == "BS"
-    app._on_pick_3d(None)
-    assert app._selected_name() == "BS"
-    app._set_view("yz")
-    assert app.current_view == "yz" and app.view_2d == "yz"
+    assert view.pick(int(x), int(y)) == "BS"
+    window._on_pick_3d("BS")
+    QApplication.processEvents()
+    assert window._selected_name() == "BS"
+    window._set_view("yz")
+    assert window.current_view == "yz" and window.view_2d == "yz"
+
+
+@pytest.mark.skipif(not DESIGNS.exists(), reason="IRFTS designs not available")
+@pytest.mark.parametrize("name", ["classic_cc_fixed", "classic_cc_quadrature"])
+def test_irfts_designs(window, name):
+    window._load_architecture(DESIGNS / f"{name}.json")
+    window._trace_rays()
+    assert window.current_rays
 
 
 def test_3d_button_is_disabled_without_pyvista(monkeypatch, tmp_path):
     from rays import viz3d
     from rays.gui import settings
-    from rays.gui.app import OpticalEditorApp
+    from rays.gui.app import application
+    from rays.gui.window import EditorWindow
 
     monkeypatch.setattr(settings, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(settings, "CONFIG_FILE", tmp_path / "editor.json")
-    monkeypatch.setattr(viz3d, "available", lambda: False)
-    root = tb.Window()
-    root.withdraw()
+    monkeypatch.setattr(viz3d, "available_qt", lambda: False)
+    application()
+    editor = EditorWindow()
     try:
-        editor = OpticalEditorApp(root=root)
-        (button,) = [w for w in editor.toolbar.winfo_children() if w.cget("text") == "3D"]
-        assert button.instate(["disabled"])
-        editor._set_view("3d")
+        assert not editor.view_actions["3d"].isEnabled()
+        editor._show_view_3d()
         assert editor.current_view != "3d"
     finally:
-        root.destroy()
+        editor.close()

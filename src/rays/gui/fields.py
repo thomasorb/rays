@@ -1,5 +1,5 @@
 """
-Small input fields with ``get()``/``set()``, as Tk variables have.
+Small input fields with ``get()``/``set()``.
 
 The panels of the editor keep their fields in dictionaries (``component_vars``,
 ``trace_vars``...) and read them with ``get()``, which raises ``ValueError``

@@ -8,9 +8,8 @@ it can be used. Nothing here changes the physics or the layout.
 * :func:`build_scene` adds components, source and rays to a
   ``pyvista.Plotter``;
 * :func:`show` opens them in a standalone interactive window;
-* :class:`rays.viz3d.tkview.View3D` embeds the scene in a Tk window (used
-  by the Tk editor's "3D" button), and :class:`rays.viz3d.qtview.QtView3D`
-  in a Qt window (needs pyvistaqt; used by the Qt editor).
+* :class:`rays.viz3d.qtview.QtView3D` embeds the scene in a Qt window
+  (needs pyvistaqt; used by the editor's "3D" button).
 """
 
 from __future__ import annotations

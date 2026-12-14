@@ -42,9 +42,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("-v", "--view", choices=VIEWS, help="initial view")
     parser.add_argument(
-        "--qt", action="store_true", help="open the Qt editor (dark theme) instead of the Tk one"
-    )
-    parser.add_argument(
         "-t", "--trace", action="store_true", help="trace the rays as soon as the editor opens"
     )
 
@@ -136,10 +133,7 @@ def main(argv=None) -> int:
         report(layout, str(path or args.preset or "default layout"))
         return 0
 
-    if args.qt:
-        from .qtgui import launch_qt_editor as launch_optical_editor
-    else:
-        from .gui import launch_optical_editor
+    from .gui import launch_optical_editor
 
     if layout is None and source_options:
         # Apply the overrides to the file the editor would reopen.

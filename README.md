@@ -17,9 +17,8 @@ in this list:
 | --- | --- | --- |
 | `rays.core` | Physics: geometry, materials, components, tracing, layouts | numpy, scipy |
 | `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
-| `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista |
-| `rays.gui` | Tkinter editor | `rays.core`, `rays.viz`, ttkbootstrap (`rays.viz3d` if pyvista is installed) |
-| `rays.qtgui` | Qt editor, dark theme (`rays --qt`) | `rays.core`, `rays.viz`, helpers of `rays.gui`, PyQt6 (`rays.viz3d` with pyvistaqt) |
+| `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista, pyvistaqt |
+| `rays.gui` | Editor (PyQt6, dark theme) | `rays.core`, `rays.viz`, PyQt6 (`rays.viz3d` if installed) |
 
 `rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
 
@@ -27,8 +26,7 @@ in this list:
 
 ```bash
 pip install -e ".[gui,test]"     # from the repository root
-pip install -e ".[qt,3d]"        # optional: Qt editor, 3D view (pyvista, pyvistaqt)
-rays --qt                        # Qt editor (dark theme)
+pip install -e ".[3d]"           # optional: 3D view (pyvista, pyvistaqt)
 rays                             # or: python -m rays
 ```
 
@@ -43,7 +41,7 @@ rays                          # editor on the last edited file
 rays design.json              # editor on design.json (remembered for next time)
 rays -p corner-cube           # start from a preset (classic, corner-cube)
 rays -n                       # start from the default layout
-rays design.json -v xy -t     # open in the xy view and trace at once
+rays design.json -v xy -t     # open in the xy view and trace at once (views: xy, xz, yz, 3d)
 rays design.json -r 1000 -s 3 # bundle of 1000 rays, seed 3 (not saved unless you save)
 rays design.json -w 1550      # wavelength in nm
 rays design.json --report     # no window: trace and print the detector results
@@ -279,7 +277,7 @@ The contract (see `rays.core.components`):
 
 Optional display hints live in `rays.viz.style.COMPONENT_COLORS` (a stable
 colour is chosen otherwise) and parameter labels in
-`rays.gui.component_panel` (units are guessed from the name:
+`rays.gui.labels` (units are guessed from the name:
 `width`/`height`/`thickness`/`diameter`/`aperture` in mm, `*_deg` in
 degrees).
 
@@ -331,22 +329,21 @@ reads that file.
 
 ## Editor
 
-* **File**: new, new from preset, open, save, save as. The last layout is
-  reopened at start-up.
-* **Canvas**: click a component to select it, drag to move it,
-  shift-drag to rotate it about the axis normal to the view; drag the empty
-  background to pan, scroll to zoom; drag the source star to move it.
-* **3D view** (button 3D, needs pyvista; disabled without it): read-only
-  view of the components and the traced rays. Click a component to select
-  it (outlined in orange, opened in the panel). Drag to rotate, right-drag,
-  middle-drag or shift-drag to pan, scroll to zoom, double-click or `r` to
-  reset. Outside the editor: `rays.viz3d.show(system, rays)`.
-* **Qt editor** (`rays --qt`): same features in a PyQt6 window with a dark
-  theme; editing panel and Config in tabs on the right, the log in a
-  bottom dock (View menu). The selected component is highlighted in the 2D
-  plot too. Its 3D view is a native VTK window (pyvistaqt): left drag
-  rotates, shift or middle drag pans, wheel or right drag zooms, `r`
-  resets, a click selects.
+PyQt6 window with a dark theme: views on the left, the editing panel and
+the Config tab on the right, the log in a bottom dock (View menu).
+
+* **File**: new, new from preset, open, save, save as (usual shortcuts).
+  The last layout is reopened at start-up.
+* **2D views** (XY, XZ, YZ): click a component to select it (highlighted),
+  drag to move it, shift-drag to rotate it about the axis normal to the
+  view; drag the empty background to pan, scroll to zoom; drag the source
+  star to move it.
+* **3D view** (button 3D, needs pyvista and pyvistaqt; disabled without
+  them): read-only native VTK view of the components and the traced rays.
+  Click a component to select it (outlined in orange, opened in the
+  panel); left drag rotates, shift or middle drag pans, wheel or right
+  drag zooms, `r` resets. Outside the editor:
+  `rays.viz3d.show(system, rays)`.
 * **Component panel**: generated from the component's parameters.
 * **Trace panel**: source settings (single ray or bundle, random seed; leave
   the seed empty for new rays at each trace) and the Trace button. The debug
@@ -362,15 +359,17 @@ python -m pytest
 ```
 
 * `test_registry.py`: discovery, introspection, the core imports neither
-  matplotlib nor tkinter.
+  matplotlib nor Qt nor pyvista.
 * `test_layout.py`: old and new layout files, round trips, validation.
 * `test_physics.py`: interference of a single-ray Michelson, fringe period,
   large bundles, thresholds, total internal reflection, wavefront errors.
 * `test_regression.py`: detector results of the presets and of the designs in
   `tests/data/` must not change. After an intended physics change, run
   `python tests/test_regression.py` to regenerate the reference.
-* `test_gui.py`: editor smoke test in a hidden window (skipped without a
-  display).
+* `test_gui.py`: editor smoke tests, 3D picking and the IRFTS designs
+  (skipped without PyQt6 or a display).
+* `test_viz3d.py`: 3D meshes of every component type, off-screen render
+  (skipped without pyvista).
 
 ## Changes from the first version
 

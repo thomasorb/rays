@@ -1,11 +1,9 @@
 """
-Qt (PyQt6) editor of optical layouts, with a dark theme.
+Main window of the editor (PyQt6, dark theme).
 
-Same behaviour as the Tk editor (:mod:`rays.gui.app`): the window only
-edits a :class:`rays.core.layout.Layout` and asks the core to build and
-trace it. The 2D plot is drawn by :mod:`rays.viz` (matplotlib) and the 3D
-view by :mod:`rays.viz3d` (pyvista, optional). Picking and settings helpers
-are shared with the Tk editor.
+The window only edits a :class:`rays.core.layout.Layout` and asks the core
+to build and trace it. The 2D plot is drawn by :mod:`rays.viz` (matplotlib)
+and the 3D view by :mod:`rays.viz3d` (pyvista and pyvistaqt, optional).
 """
 
 from __future__ import annotations
@@ -49,17 +47,17 @@ from ..core import logger
 from ..core.components import component_info, component_names
 from ..core.layout import ComponentSpec, Layout, SourceSpec
 from ..core.materials import material_names
-from ..gui.component_panel import _material_value, material_index, parameter_label
-from ..gui.constants import AXIS_INDEX, AXIS_NAMES
-from ..gui.picking import _element_projection, _projected_points, _projection_distance
-from ..gui.settings import (
+from .labels import _material_value, material_index, parameter_label
+from .constants import AXIS_INDEX, AXIS_NAMES
+from .picking import _element_projection, _projected_points, _projection_distance
+from .settings import (
     SETTING_GROUPS,
     get_dialog_directory,
     get_setting,
     set_last_directory,
     set_setting,
 )
-from ..gui.utils import (
+from .utils import (
     _project_point,
     _project_vector,
     _screen_rotation_axis,

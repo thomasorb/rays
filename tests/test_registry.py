@@ -75,7 +75,7 @@ def test_core_does_not_import_gui_or_plotting():
         f"import sys; sys.path.insert(0, {str(src)!r});"
         "import rays.core; rays.core.registry();"
         "bad = [m for m in sys.modules if m.split('.')[0] in "
-        "('matplotlib', 'tkinter', 'ttkbootstrap')];"
+        "('matplotlib', 'PyQt6', 'pyvista', 'vtkmodules')];"
         "print(bad); sys.exit(1 if bad else 0)"
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

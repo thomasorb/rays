@@ -2,8 +2,12 @@ numpy
 scipy
 matplotlib
 
+[3d]
+pyvista
+pyvistaqt
+
 [gui]
-ttkbootstrap
+PyQt6
 
 [test]
 pytest

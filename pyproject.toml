@@ -11,8 +11,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy", "scipy", "matplotlib"]
 
 [project.optional-dependencies]
-gui = ["ttkbootstrap"]
-qt = ["PyQt6"]
+gui = ["PyQt6"]
 3d = ["pyvista", "pyvistaqt"]
 test = ["pytest"]
 

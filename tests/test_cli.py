@@ -32,24 +32,34 @@ def test_preset_names_match_the_presets():
 
 @pytest.fixture
 def editor(monkeypatch, tmp_path):
-    """Run the editor launch path without entering the Tk main loop."""
-    pytest.importorskip("ttkbootstrap")
+    """Run the editor launch path without entering the Qt event loop."""
+    pytest.importorskip("PyQt6")
     if not os.environ.get("DISPLAY") and os.name != "nt":
         pytest.skip("no display available")
     from rays.gui import app as app_module
-    from rays.gui import settings
+    from rays.gui import settings, window
 
     monkeypatch.setattr(settings, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(settings, "CONFIG_FILE", tmp_path / "editor.json")
     opened = {}
-    original = app_module.OpticalEditorApp.__init__
+    original = window.EditorWindow.__init__
 
     def init(self, *args, **kwargs):
         original(self, *args, **kwargs)
         opened["app"] = self
 
-    monkeypatch.setattr(app_module.OpticalEditorApp, "__init__", init)
-    monkeypatch.setattr(app_module.tb.Window, "mainloop", lambda self: self.destroy())
+    monkeypatch.setattr(window.EditorWindow, "__init__", init)
+
+    class NoLoop:
+        """Stands for the QApplication: closes the window instead of running."""
+
+        def exec(self):
+            opened["app"].close()
+            return 0
+
+    # Keep the real application alive: it must exist before any widget.
+    opened["qt"] = app_module.application()
+    monkeypatch.setattr(app_module, "application", NoLoop)
     return opened, settings
 
 
