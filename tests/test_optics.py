@@ -224,3 +224,47 @@ def test_corner_cube_roll_about_its_axis_matters(cube_type):
         )
         stokes.append(system.detector_by_name("D").stokes())
     assert not np.allclose(stokes[0], stokes[1], atol=1e-3)
+
+
+# ----------------------------------------------------------------------
+# Metal coatings
+# ----------------------------------------------------------------------
+
+GOLD_633 = (0.18344, 3.4332)  # Johnson & Christy (1972), 632.8 nm
+
+
+def test_metal_mirror_has_the_fresnel_reflectance_at_normal_incidence():
+    system = polarized_system(
+        Mirror("M", [0, 0, 30], coating_n=GOLD_633[0], coating_k=GOLD_633[1]),
+        Detector("D", [0, 0, -60], width=60, height=60),
+    )
+    index = complex(*GOLD_633)
+    expected = abs((1 - index) / (1 + index)) ** 2
+    assert system.detector_by_name("D").power == pytest.approx(expected)
+
+
+def test_metal_mirror_at_45_degrees_makes_linear_light_at_45_elliptical():
+    """s and p get different phases on gold: light at 45° becomes elliptical."""
+    system = polarized_system(
+        Mirror("M", [0, 0, 30], Rotation.from_euler("y", 45, degrees=True),
+               coating_n=GOLD_633[0], coating_k=GOLD_633[1]),
+        Detector("D", [-40, 0, 30], Rotation.from_euler("y", 90, degrees=True),
+                 width=60, height=60),
+        angle=45,
+    )
+    s0, s1, s2, s3 = system.detector_by_name("D").stokes()
+    assert abs(s3) / s0 > 0.1
+
+
+def test_gold_hollow_corner_cube_changes_the_polarization():
+    stokes = {}
+    for coating in ((0.0, 0.0), GOLD_633):
+        cube = CornerCube("CC", [0, 0, 50], Rotation.from_euler("y", -90, degrees=True),
+                          aperture=25.4, coating_n=coating[0], coating_k=coating[1])
+        system = polarized_system(
+            cube, Detector("D", [0, 0, -60], width=60, height=60), origin=(3, 2, -50)
+        )
+        s = system.detector_by_name("D").stokes()
+        stokes[coating] = s / s[0]
+    assert stokes[(0.0, 0.0)][1] == pytest.approx(1.0)  # ideal: unchanged
+    assert stokes[GOLD_633][1] < 0.999

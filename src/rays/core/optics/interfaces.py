@@ -15,6 +15,13 @@ incoming field (``(I - 2nn)E``) times the coefficients, and the transmitted
 field keeps its s and p components. On total internal reflection, the s and
 p components get the Fresnel phases (|r| = 1), whatever the coating.
 
+Metal coating (optional, :class:`Mirror`, :class:`CircularMirror`,
+:class:`~rays.core.optics.corner_cube.CornerCube`): when the complex index
+``coating_n + i·coating_k`` of the metal is given, the reflection
+coefficients are the Fresnel ones of a bulk metal (s/p amplitude and phase,
+which change the polarization); ``R`` and ``phase_reflection`` are then not
+used. Protective overcoats are not modelled.
+
 Concrete classes only differ by their aperture and fixed parameters:
 :class:`OpticalInterface` (rectangular), :class:`CircularOpticalInterface`,
 :class:`Mirror`, :class:`BeamSplitter`, :class:`CircularBeamSplitter`.
@@ -72,6 +79,23 @@ def fresnel_tir(cos_i, n_in, n_out):
     return r_s, r_p
 
 
+def fresnel_metal(cos_i, n_in, metal_index):
+    """
+    Fresnel reflection coefficients (r_s, r_p) on a bulk absorbing medium of
+    complex index ``metal_index = n + i·k`` (k > 0 for the exp(+2iπ·OPL/λ)
+    convention of the rays). Same p convention as :func:`fresnel_tir`
+    (r_s = r_p at normal incidence).
+    """
+    sin2 = 1.0 - cos_i**2
+    # n_out·cos_t, with Im > 0 (wave decaying into the metal).
+    n_cos_t = np.sqrt(metal_index**2 - (n_in**2) * sin2 + 0j)
+    n_cos_t = np.where(n_cos_t.imag < 0, -n_cos_t, n_cos_t)
+    cos_t = n_cos_t / metal_index
+    r_s = (n_in * cos_i - n_cos_t) / (n_in * cos_i + n_cos_t)
+    r_p = (n_in * cos_t - metal_index * cos_i) / (n_in * cos_t + metal_index * cos_i)
+    return r_s, r_p
+
+
 def _has_power(fields) -> np.ndarray:
     return np.einsum("ij,ij->i", fields, fields.conj()).real > 1e-24
 
@@ -97,8 +121,12 @@ class Interface(SurfaceElement, abstract=True):
         Rp: float | None = None,
         Ts: float | None = None,
         Tp: float | None = None,
+        metal_index: complex | None = None,
     ):
-        """``Rs, Rp, Ts, Tp`` default to ``R`` and ``T`` (non-polarizing)."""
+        """
+        ``Rs, Rp, Ts, Tp`` default to ``R`` and ``T`` (non-polarizing).
+        ``metal_index`` (complex): Fresnel reflection on a metal instead.
+        """
         _check_coefficients(R, T)
         self.material1 = material1
         self.material2 = material2
@@ -113,6 +141,8 @@ class Interface(SurfaceElement, abstract=True):
         Rs, Rp, Ts, Tp = self.coefficients
         _check_coefficients(Rs, Ts, "s: ")
         _check_coefficients(Rp, Tp, "p: ")
+        #: Complex index of a metal coating (None: ideal coating R, phase).
+        self.metal_index = None if metal_index is None else complex(metal_index)
         #: Set by an OpticalVolume when this interface is one of its faces.
         self.parent_volume = None
 
@@ -178,6 +208,8 @@ class Interface(SurfaceElement, abstract=True):
         phase = np.exp(1j * self.phase_reflection)
         r_s = np.full(len(go), np.sqrt(Rs) * phase)
         r_p = np.full(len(go), np.sqrt(Rp) * phase)
+        if self.metal_index is not None:
+            r_s, r_p = fresnel_metal(cos_i, n_in, self.metal_index)
         if tir.any():
             r_s[tir], r_p[tir] = fresnel_tir(cos_i[tir], n_in[tir], n_out[tir])
         children = []
@@ -306,8 +338,22 @@ class CircularOpticalInterface(Interface):
         self._init_interface(material1, material2, R, T, phase_reflection)
 
 
+def _metal_index(coating_n: float, coating_k: float):
+    """Complex index of a metal coating; None (ideal coating) when both are 0."""
+    if coating_n == 0 and coating_k == 0:
+        return None
+    if coating_n < 0 or coating_k < 0:
+        raise ValueError("coating_n and coating_k must not be negative.")
+    return complex(coating_n, coating_k)
+
+
 class Mirror(Interface):
-    """Rectangular flat mirror in air, reflectance ``R`` (the rest is absorbed)."""
+    """
+    Rectangular flat mirror in air, reflectance ``R`` (the rest is absorbed).
+    ``coating_n``, ``coating_k``: complex index n + ik of a bare metal
+    coating (e.g. gold at 632.8 nm, Johnson & Christy 1972: 0.183 + 3.43i);
+    0, 0 means an ideal coating (``R``, same phase for s and p).
+    """
 
     def __init__(
         self,
@@ -317,13 +363,19 @@ class Mirror(Interface):
         width: float = 25.0,
         height: float = 25.0,
         R: float = 1.0,
+        coating_n: float = 0.0,
+        coating_k: float = 0.0,
         wavefront_error=None,
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.width = float(width)
         self.height = float(height)
         self.aperture = RectangularAperture(self.width, self.height)
-        self._init_interface(AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION)
+        self._init_interface(
+            AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION,
+            metal_index=_metal_index(coating_n, coating_k),
+        )
+        self.coating_n, self.coating_k = float(coating_n), float(coating_k)
 
 
 class CircularMirror(Interface):
@@ -342,6 +394,8 @@ class CircularMirror(Interface):
         diameter: float = 25.0,
         radius: float = 0.0,
         R: float = 1.0,
+        coating_n: float = 0.0,
+        coating_k: float = 0.0,
         wavefront_error=None,
     ):
         super().__init__(name, position, rotation, wavefront_error)
@@ -353,7 +407,11 @@ class CircularMirror(Interface):
             )
         self.surface = make_surface(self.transform, self.radius)
         self.aperture = CircularAperture(self.diameter)
-        self._init_interface(AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION)
+        self._init_interface(
+            AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION,
+            metal_index=_metal_index(coating_n, coating_k),
+        )
+        self.coating_n, self.coating_k = float(coating_n), float(coating_k)
 
 
 class BeamSplitter(Interface):

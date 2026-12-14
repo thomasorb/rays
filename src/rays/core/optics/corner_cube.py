@@ -33,7 +33,9 @@ class CornerCube(Component):
     which is the local ``+x`` axis of ``rotation`` (the roll of
     ``rotation`` about that axis rolls the cube). ``aperture`` is the clear
     aperture diameter; the three square mirrors have side
-    ``mirror_size = √3/2 × aperture``.
+    ``mirror_size = √3/2 × aperture``. ``coating_n``, ``coating_k``:
+    complex index of a bare metal coating (see :class:`Mirror`); 0, 0 is
+    an ideal coating that keeps the polarization like a perfect conductor.
     """
 
     def __init__(
@@ -43,12 +45,15 @@ class CornerCube(Component):
         rotation=None,
         aperture: float = 10.0,
         R: float = 1.0,
+        coating_n: float = 0.0,
+        coating_k: float = 0.0,
     ):
         if aperture <= 0:
             raise ValueError(f"aperture must be positive (got {aperture}).")
         self.name = name
         self.aperture = float(aperture)
         self.R = float(R)
+        self.coating_n, self.coating_k = float(coating_n), float(coating_k)
         self.mirror_size = np.sqrt(3) / 2 * self.aperture
         self._position = np.zeros(3) if position is None else np.asarray(position, dtype=float)
 
@@ -78,6 +83,8 @@ class CornerCube(Component):
                 width=self.mirror_size,
                 height=self.mirror_size,
                 R=self.R,
+                coating_n=self.coating_n,
+                coating_k=self.coating_k,
             )
             for label, local_center, local_rotation in mirror_poses
         )
