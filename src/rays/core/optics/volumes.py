@@ -13,6 +13,7 @@ stopped.
 
 from __future__ import annotations
 
+import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ..components import Component
@@ -74,18 +75,17 @@ class OpticalVolume(Component, abstract=True):
     # Inside test
     # ------------------------------------------------------------------
 
-    def contains_between_surfaces(self, point) -> bool:
-        """True if ``point`` lies between the front and back planes."""
-        front_z = self.front.transform.world_to_local_point(point)[2]
-        back_z = self.back.transform.world_to_local_point(point)[2]
+    def contains_between_surfaces(self, points) -> np.ndarray:
+        """True where ``points`` (N, 3) lie between the front and back planes."""
+        front_z = self.front.transform.world_to_local_point(points)[..., 2]
+        back_z = self.back.transform.world_to_local_point(points)[..., 2]
         epsilon = config.GEOMETRY_EPSILON
-        return front_z >= -epsilon and back_z <= epsilon
+        return (front_z >= -epsilon) & (back_z <= epsilon)
 
-    def contains_world_point(self, point) -> bool:
-        if not self.contains_between_surfaces(point):
-            return False
-        return self.front.aperture.contains(
-            self.front.transform.world_to_local_point(point)
+    def contains_world_point(self, points) -> np.ndarray:
+        """True where ``points`` (N, 3) lie inside the element."""
+        return self.contains_between_surfaces(points) & self.front.aperture.contains(
+            self.front.transform.world_to_local_point(points)
         )
 
     def __repr__(self):

@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from .. import logger
 from ..config import config
 from ..geometry import CircularAperture, RectangularAperture
 from ..materials import AIR, BK7, Material
+from ..tracing.batch import LABEL_REFLECTED, LABEL_TRANSMITTED, RayBatch
 from .base import SurfaceElement
 
 DEFAULT_PHASE_REFLECTION = np.pi / 2
@@ -36,23 +36,29 @@ def _check_coefficients(R: float, T: float, label: str = ""):
         raise ValueError(f"{label}R + T must not exceed 1 (got {R + T}).")
 
 
-def refract(direction, normal, n_in: float, n_out: float):
+def refract(directions, normals, eta):
     """
-    Snell refraction of a unit ``direction`` through a surface whose unit
-    ``normal`` points against the incoming ray. Returns ``None`` on total
-    internal reflection.
+    Snell refraction of unit ``directions`` (N, 3) through surfaces whose
+    unit ``normals`` (N, 3) point against the incoming rays; ``eta`` is
+    n_in / n_out. Returns the refracted directions and a mask of the rays
+    that are totally internally reflected (their direction is meaningless).
     """
-    cos_i = -np.dot(normal, direction)
-    eta = n_in / n_out
+    cos_i = -np.einsum("ij,ij->i", normals, directions)
     k = 1.0 - eta**2 * (1.0 - cos_i**2)
-    if k < 0.0:
-        return None
-    return eta * direction + (eta * cos_i - np.sqrt(k)) * normal
+    total_internal_reflection = k < 0.0
+    refracted = (
+        eta[:, None] * directions
+        + (eta * cos_i - np.sqrt(np.maximum(k, 0.0)))[:, None] * normals
+    )
+    refracted /= np.linalg.norm(refracted, axis=1)[:, None]
+    return refracted, total_internal_reflection
 
 
-def reflect(direction, normal):
-    reflected = direction - 2.0 * np.dot(direction, normal) * normal
-    return reflected / np.linalg.norm(reflected)
+def reflect(directions, normals):
+    """Specular reflection of ``directions`` (N, 3) on ``normals`` (N, 3)."""
+    dot = np.einsum("ij,ij->i", directions, normals)
+    reflected = directions - 2.0 * dot[:, None] * normals
+    return reflected / np.linalg.norm(reflected, axis=1)[:, None]
 
 
 class Interface(SurfaceElement, abstract=True):
@@ -77,82 +83,87 @@ class Interface(SurfaceElement, abstract=True):
 
     # ------------------------------------------------------------------
 
-    def interact(self, ray) -> list:
-        ray.is_alive = False
-
-        if ray.relative_intensity < config.MIN_RELATIVE_INTENSITY:
-            ray.stop("below intensity threshold")
-            return [ray]
-
-        if ray.generation >= config.MAX_RAY_GENERATION_DEPTH:
-            ray.stop("max generation depth reached")
-            return [ray]
-
-        # Normal pointing back towards the incoming ray.
-        normal = self.normal
-        if np.dot(ray.direction, normal) > 0:
-            normal = -normal
-
-        material_in = ray.current_material
-        if material_in == self.material1:
-            material_out = self.material2
-        elif material_in == self.material2:
-            material_out = self.material1
-        else:
-            # Overlapping components (e.g. a mirror inside a glass plate):
-            # the ray's medium is on neither side of this surface.
-            ray.stop(
-                f"inconsistent media: ray in {material_in.name} reached "
-                f"{self.name} ({self.material1.name} | {self.material2.name})"
-            )
-            return [ray]
-
-        n_in = material_in.n(ray.wavelength)
-        n_out = material_out.n(ray.wavelength)
-
-        transmitted_direction = (
-            refract(ray.direction, normal, n_in, n_out) if self.T > 0 else None
+    def interact(self, rays: RayBatch) -> RayBatch:
+        rays.stop(
+            rays.relative_intensity < config.MIN_RELATIVE_INTENSITY,
+            "below intensity threshold",
         )
-        total_internal_reflection = self.T > 0 and transmitted_direction is None
-        reflected_power = self.R + (self.T if total_internal_reflection else 0.0)
+        rays.stop(
+            rays.generation >= config.MAX_RAY_GENERATION_DEPTH,
+            "max generation depth reached",
+        )
 
+        # Side of the surface each ray comes from.
+        media = rays.context.media
+        medium1, medium2 = media.id(self.material1), media.id(self.material2)
+        from_side1 = rays.medium == medium1
+        from_side2 = rays.medium == medium2
+        # Overlapping components (e.g. a mirror inside a glass plate): the
+        # ray's medium is on neither side of this surface.
+        rays.stop(
+            ~(from_side1 | from_side2),
+            f"inconsistent media at {self.name} "
+            f"({self.material1.name} | {self.material2.name})",
+        )
+        go = np.flatnonzero(rays.alive)
+        if not len(go):
+            return RayBatch.concatenate([], rays.context)
+
+        directions = rays.direction[go]
+        medium_in = rays.medium[go]
+        medium_out = np.where(from_side1[go], medium2, medium1)
+        wavelengths = rays.wavelength[go]
+
+        # Normals pointing back towards the incoming rays.
+        normals = np.tile(self.normal, (len(go), 1))
+        normals[directions @ self.normal > 0] *= -1
+
+        if self.T > 0:
+            eta = media.n(medium_in, wavelengths) / media.n(medium_out, wavelengths)
+            transmitted_directions, tir = refract(directions, normals, eta)
+        else:
+            tir = np.zeros(len(go), dtype=bool)
+        # On total internal reflection the transmitted power is reflected.
+        reflected_power = self.R + np.where(tir, self.T, 0.0)
         children = []
 
-        if reflected_power > 0:
-            reflected = ray.clone()
-            reflected.is_alive = True
-            reflected.branch_id += ".R"
-            reflected.generation += 1
-            reflected.direction = reflect(ray.direction, normal)
-            reflected.complex_amplitude *= np.sqrt(reflected_power) * np.exp(
-                1j * self.phase_reflection
+        reflected = reflected_power > 0
+        if reflected.any():
+            child = rays.spawn(
+                go[reflected],
+                reflect(directions[reflected], normals[reflected]),
+                np.sqrt(reflected_power[reflected]) * np.exp(1j * self.phase_reflection),
+                LABEL_REFLECTED,
+                medium_in[reflected],
+                rays.volume[go[reflected]],
             )
-            reflected.current_material = material_in
-            reflected.current_volume = ray.current_volume
-            # Step off the surface so it is not hit again; the step is
-            # counted in the path lengths.
-            reflected.propagate(config.GEOMETRY_EPSILON)
-            children.append(reflected)
+            children.append(child)
 
-        if transmitted_direction is not None:
-            transmitted = ray.clone()
-            transmitted.is_alive = True
-            transmitted.branch_id += ".T"
-            transmitted.generation += 1
-            transmitted.direction = transmitted_direction / np.linalg.norm(
-                transmitted_direction
-            )
-            transmitted.complex_amplitude *= np.sqrt(self.T)
-            transmitted.current_material = material_out
+        transmitted = (~tir) & (self.T > 0)
+        if transmitted.any():
+            volume = rays.volume[go[transmitted]]
             if self.parent_volume is not None:
                 # Crossing a face of a thick element: enter or leave it.
-                transmitted.current_volume = (
-                    self.parent_volume if ray.current_volume is None else None
-                )
-            transmitted.propagate(config.GEOMETRY_EPSILON)
-            children.append(transmitted)
+                volume_id = rays.context.volumes.id(self.parent_volume)
+                volume = np.where(volume < 0, volume_id, -1)
+            child = rays.spawn(
+                go[transmitted],
+                transmitted_directions[transmitted],
+                np.sqrt(self.T),
+                LABEL_TRANSMITTED,
+                medium_out[transmitted],
+                volume,
+            )
+            children.append(child)
 
-        logger.log(self.name, ray.branch_id, "->", [c.branch_id for c in children])
+        absorbed = np.zeros(len(rays), dtype=bool)
+        absorbed[go[~reflected & ~transmitted]] = True
+        rays.stop(absorbed, f"absorbed by {self.name}")
+
+        children = RayBatch.concatenate(children, rays.context)
+        # Step off the surface so it is not hit again; the step is counted
+        # in the path lengths.
+        children.advance(config.GEOMETRY_EPSILON)
         return children
 
     def __repr__(self):

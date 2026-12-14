@@ -3,7 +3,8 @@ Single-surface optical elements.
 
 :class:`OpticalElement` is one surface that the tracer can hit: it knows its
 pose (:class:`~rays.core.geometry.Transform`), computes intersections and
-turns an incoming ray into child rays in :meth:`interact`.
+turns the rays that hit it into child rays in :meth:`interact`. Both work
+on all the rays of a :class:`~rays.core.tracing.RayBatch` at once.
 
 :class:`SurfaceElement` adds a finite aperture shape (rectangle, disc, ...)
 so that rays passing beside the surface miss it.
@@ -11,8 +12,11 @@ so that rays passing beside the surface miss it.
 
 from __future__ import annotations
 
+import numpy as np
+
 from ..components import Component
 from ..geometry import Plane, Transform
+from ..tracing.batch import RayBatch
 from ..units import metres_to_length
 
 
@@ -49,16 +53,17 @@ class OpticalElement(Component, abstract=True):
     # Tracing
     # ------------------------------------------------------------------
 
-    def intersect(self, ray) -> float | None:
-        """Distance to the surface along ``ray``, or ``None`` if missed."""
-        return self.surface.intersect(ray.origin, ray.direction)
+    def intersect(self, origins, directions) -> np.ndarray:
+        """Distances ``(N,)`` to the surface along the rays; ``inf`` if missed."""
+        return self.surface.intersect(origins, directions)
 
-    def interact(self, ray) -> list:
+    def interact(self, rays: RayBatch) -> RayBatch:
         """
-        Handle a ray that has just reached the surface.
+        Handle rays that have just reached the surface.
 
-        Must return the rays that continue (children) and/or the stopped
-        incoming ray; the incoming ray must not be returned alive unchanged.
+        Returns their children (a new batch, possibly empty). Rays that end
+        here are stopped with ``rays.stop(mask, reason)``; every other ray
+        must have at least one child.
         """
         raise NotImplementedError
 
@@ -73,14 +78,15 @@ class OpticalElement(Component, abstract=True):
         if self.wavefront_error is not None:
             self.wavefront_error.randomize()
 
-    def apply_wavefront_error(self, ray):
-        """Add this element's OPD error at the ray's hit point to its OPL."""
-        if self.wavefront_error is None:
+    def apply_wavefront_error(self, rays: RayBatch):
+        """Add this element's OPD error at the hit points to the rays' OPL."""
+        if self.wavefront_error is None or not len(rays):
             return
-        x, y, _ = self.transform.world_to_local_point(ray.origin)
-        opd_error_m = self.wavefront_error.opd(x, y)
-        ray.optical_length += metres_to_length(opd_error_m)
-        ray.phase_errors.append({"element": self.name, "opd_error": opd_error_m})
+        local = self.transform.world_to_local_point(rays.origin)
+        opd_error_m = np.broadcast_to(
+            self.wavefront_error.opd(local[:, 0], local[:, 1]), (len(rays),)
+        )
+        rays.opl = rays.opl + metres_to_length(opd_error_m)
 
 
 class SurfaceElement(OpticalElement, abstract=True):
@@ -88,14 +94,12 @@ class SurfaceElement(OpticalElement, abstract=True):
 
     aperture = None
 
-    def intersect(self, ray) -> float | None:
-        distance = self.surface.intersect(ray.origin, ray.direction)
-        if distance is None:
-            return None
-        hit = ray.origin + distance * ray.direction
-        if not self.aperture.contains(self.transform.world_to_local_point(hit)):
-            return None
-        return distance
+    def intersect(self, origins, directions) -> np.ndarray:
+        distance = self.surface.intersect(origins, directions)
+        finite = np.isfinite(distance)
+        hits = origins + np.where(finite, distance, 0.0)[:, None] * directions
+        inside = self.aperture.contains(self.transform.world_to_local_point(hits))
+        return np.where(finite & inside, distance, np.inf)
 
     def get_outline(self):
         """World-space closed outline of the surface."""

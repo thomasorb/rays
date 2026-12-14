@@ -36,7 +36,7 @@ from ..core.config import config
 from ..core.layout import Layout, SourceSpec
 from ..presets import PRESETS, classic_michelson
 from ..viz.style import style
-from ..viz.views import VIEW_MAP, plot_component, plot_ray, ray_norm
+from ..viz.views import VIEW_MAP, plot_component, plot_rays, ray_norm
 from .component_panel import ComponentPanelMixin
 from .constants import AXIS_INDEX, AXIS_NAMES
 from .picking import _element_projection, _projected_points, _projection_distance
@@ -1746,26 +1746,12 @@ class OpticalEditorApp(ComponentPanelMixin):
         )
 
         if self.current_rays is not None:
-
-            for ray in self.current_rays:
-
-                plot_ray(
-                    ray,
-                    view=self.current_view,
-                    ax=self.axes,
-                )
-
-                path = np.asarray(
-                    ray.path
-                )
-
-                i, j = VIEW_MAP[
-                    self.current_view
-                ]
-
-                projected_limits.extend(
-                    path[:, [i, j]]
-                )
+            for path in plot_rays(
+                self.current_rays,
+                view=self.current_view,
+                ax=self.axes,
+            ):
+                projected_limits.extend(path)
 
         self.axes.grid(True)
         self.axes.set_aspect("equal", adjustable='datalim')

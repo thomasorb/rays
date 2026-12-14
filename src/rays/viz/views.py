@@ -13,8 +13,10 @@ import matplotlib.colors as colors
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colormaps
+from matplotlib.collections import LineCollection
 
 from ..core.config import config
+from ..core.tracing import Ray
 from ..core.optics.volumes import OpticalVolume
 from .style import component_color, style
 
@@ -100,14 +102,39 @@ def plot_component(component, view: str = "xz", ax=None, color=None, label=True)
     return ax
 
 
+def plot_rays(rays, view: str = "xz", ax=None, **kwargs):
+    """
+    Draw many rays at once (one LineCollection, much faster than
+    :func:`plot_ray` in a loop). Returns the projected paths.
+    """
+    ax = _axes(ax)
+    i, j = view_axes(view)
+    rays = [rays] if isinstance(rays, Ray) else rays
+    paths = [np.asarray(ray.path)[:, [i, j]] for ray in rays]
+    if not paths:
+        return paths
+    intensity = np.maximum(
+        [ray.relative_intensity for ray in rays], config.MIN_RELATIVE_INTENSITY
+    )
+    options = dict(
+        colors=colormaps[style.RAY_COLORMAP](ray_norm()(intensity)),
+        linewidths=1.5,
+        alpha=style.RAY_ALPHA,
+        zorder=1,
+    )
+    options.update(kwargs)
+    ax.add_collection(LineCollection(paths, **options))
+    ax.autoscale_view()
+    return paths
+
+
 def plot_system(system, rays=None, view: str = "xz", figsize=(8, 6), ax=None):
     """Draw every component of an ``OpticalSystem`` and, optionally, rays."""
     ax = _axes(ax, figsize)
     for component in system.components:
         plot_component(component, view=view, ax=ax)
     if rays is not None:
-        for ray in rays if isinstance(rays, (list, tuple)) else [rays]:
-            plot_ray(ray, view=view, ax=ax)
+        plot_rays(rays, view=view, ax=ax)
     ax.grid(True)
     ax.set_aspect("equal")
     ax.set_xlabel(f"{view[0].upper()} [mm]")
@@ -132,7 +159,7 @@ def plot_system_3views(system, rays=None, figsize=(15, 5)):
 def plot_detector_spots(detector, ax=None):
     """Spot diagram of the hits of a detector (local coordinates, mm)."""
     ax = _axes(ax)
-    positions = np.array([hit["position"] for hit in detector.hits]).reshape(-1, 3)
+    positions = detector.positions
     ax.scatter(positions[:, 0], positions[:, 1], s=2)
     ax.set_xlabel("x [mm]")
     ax.set_ylabel("y [mm]")

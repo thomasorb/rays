@@ -97,9 +97,12 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 
 ## Physics model
 
-* **Rays** (`rays.core.tracing.Ray`): origin, unit direction, wavelength,
-  complex amplitude, geometric and optical lengths, current medium and
-  current thick element. `ray.field = amplitude · exp(2iπ·OPL/λ)`.
+* **Rays**: a ray has an origin, a unit direction, a wavelength, a complex
+  amplitude, geometric and optical lengths, a medium and possibly a thick
+  element it is inside. `field = amplitude · exp(2iπ·OPL/λ)`. The engine
+  stores rays as arrays in a `RayBatch` (one array per quantity, N rays);
+  `system.trace()` returns the finished rays as a list of `Ray` objects
+  (created on access; `rays.batch` has the same data as arrays).
 * **Branches**: a source ray is called `root.<i>` (its sample index); each
   child appends `.R` or `.T`, e.g. `root.17.T.R.T`.
 * **Interfaces** (`rays.core.optics.interfaces`): Snell refraction and
@@ -111,11 +114,14 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 * **Thick elements** (`rays.core.optics.volumes`): two interfaces sharing a
   volume. A ray inside the volume whose next hit lies outside it (through a
   side) is stopped.
-* **Tracer** (`rays.core.tracing.Tracer`): at every step, finds the nearest
-  surface among all surfaces (order independent), propagates the ray and lets
-  the surface produce the children. After an interaction a ray steps
+* **Tracer** (`rays.core.tracing.Tracer`): advances all live rays together,
+  one generation per step. At each step it computes the distance from every
+  ray to every surface (one numpy call per surface), moves each ray to its
+  nearest surface (order independent), and lets each surface turn the rays
+  that hit it into children. After an interaction a ray steps
   `GEOMETRY_EPSILON` off the surface; that step is counted in its path
-  lengths.
+  lengths. The tree of all rays is kept in a `TraceHistory`, from which
+  `ray.path` and `ray.branch_id` are rebuilt.
 * **Stopping rules**: a ray stops at a detector or an aperture stop, when it
   leaves the system, when its intensity *relative to its source ray* drops
   below `MIN_RELATIVE_INTENSITY`, after `MAX_RAY_GENERATION_DEPTH` splits,
@@ -123,8 +129,9 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
   when components overlap so that the ray's medium is on neither side of the
   surface it reaches. Every finished ray is returned with its
   `termination_reason`.
-* **Detector** (`rays.core.optics.detector`): records each hit (local
-  position, OPL, field). `intensity = Σ_samples |Σ_hits E|²` (coherent within
+* **Detector** (`rays.core.optics.detector`): records each hit as arrays
+  (`samples`, `positions` in its frame, `opls`, `fields`; `hits` gives the
+  same as a list of dicts). `intensity = Σ_samples |Σ_hits E|²` (coherent within
   a source sample), `power = Σ|E|²` (incoherent), `visibility =
   Σ|ΣE| / ΣΣ|E|`.
 * **Sources**: `Source` (one ray of intensity 1) and `CircularBundleSource`
@@ -197,7 +204,12 @@ The contract (see `rays.core.components`):
    the message).
 4. The component implements `add_to_system(system)` (single surfaces inherit
    it) and `outlines()` (surfaces inherit it from their aperture).
-5. An intermediate base class that should not be offered in the editor is
+5. Only a new *kind* of surface needs its own `interact(rays)`. It receives
+   the `RayBatch` of rays that hit it, returns their children (built with
+   `rays.spawn(...)`, possibly an empty batch) and stops the rays that end
+   there with `rays.stop(mask, reason)`. See `Interface.interact` and
+   `Detector.interact`. Everything works on arrays: no loop over rays.
+6. An intermediate base class that should not be offered in the editor is
    declared with `class MyBase(Component, abstract=True)`.
 
 Optional display hints live in `rays.viz.style.COMPONENT_COLORS` (a stable
@@ -287,9 +299,13 @@ python -m pytest
 
 Results of the old version are reproduced exactly when the old behaviours
 listed below are emulated (checked on the presets and the four designs in
-`tests/data/`). Tracing is about 5 times faster: configuration values are no
-longer read from disk at every interaction, debug logging is off by default,
-and rays are no longer deep-copied.
+`tests/data/`).
+
+Speed: the engine now traces all rays together with numpy (one step per
+generation) and uses cached rotation matrices instead of scipy rotations.
+A 1000-ray bundle through the classic Michelson takes about 25 ms instead of
+4.8 s with the ray-by-ray engine (and about 5 times more in the first
+version); 100 000 rays take about 1.4 s. The editor draws all rays as a single collection (about 10 times faster).
 
 Physics fixes:
 

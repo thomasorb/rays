@@ -13,8 +13,10 @@ from rays.core import (
     OpticalInterface,
     OpticalSystem,
     Ray,
+    RayBatch,
     Source,
 )
+from rays.core.tracing.batch import LABEL_REFLECTED
 from rays.core.config import config
 from rays.core.layout import SourceSpec
 from rays.presets import classic_michelson
@@ -56,9 +58,7 @@ def test_bundle_with_many_rays_reaches_the_detectors():
 
 def test_seeded_bundle_is_reproducible():
     source = CircularBundleSource([0, 0, 0], [1, 0, 0], radius=2, n_rays=5, seed=3)
-    first = [ray.origin for ray in source.emit()]
-    second = [ray.origin for ray in source.emit()]
-    assert np.allclose(first, second)
+    assert np.array_equal(source.emit().origin, source.emit().origin)
 
 
 def test_relative_intensity_threshold_stops_weak_rays():
@@ -94,26 +94,42 @@ def test_separately_built_materials_are_the_same_medium():
     assert detector.hits[0]["opl"] == pytest.approx(20 + 10 * n)
 
 
+def hit(surface, ray):
+    """Batch holding ``ray`` moved onto ``surface``, ready for ``interact``."""
+    rays = RayBatch.from_rays([ray])
+    rays.context.history.add(rays)
+    rays.advance(surface.intersect(rays.origin, rays.direction))
+    return rays
+
+
 def test_total_internal_reflection_keeps_the_power():
     glass = ConstantIndex(1.5)
     tilt = Rotation.from_euler("y", 60, degrees=True)  # 60° > critical angle
     ray = Ray([0, 0, 0], [0, 0, 1])
     ray.current_material = glass
     surface = OpticalInterface("TIR", [0, 0, 1], tilt, 50, 50, glass, AIR, R=0.0, T=1.0)
-    ray.propagate(surface.intersect(ray))
-    children = surface.interact(ray)
-    assert [c.branch_id for c in children] == ["root.0.R"]
-    assert children[0].intensity == pytest.approx(1.0)
+    children = surface.interact(hit(surface, ray))
+    assert list(children.label) == [LABEL_REFLECTED]
+    assert children.intensity[0] == pytest.approx(1.0)
 
 
 def test_generation_depth_stops_rays():
     config.update(MAX_RAY_GENERATION_DEPTH=0)
-    ray = Ray([0, 0, 0], [0, 0, 1])
     mirror = Mirror("M", [0, 0, 1])
-    ray.propagate(mirror.intersect(ray))
-    (result,) = mirror.interact(ray)
-    assert result is ray and not ray.is_alive
-    assert ray.termination_reason == "max generation depth reached"
+    rays = hit(mirror, Ray([0, 0, 0], [0, 0, 1]))
+    children = mirror.interact(rays)
+    assert len(children) == 0
+    assert list(rays.reason) == ["max generation depth reached"]
+
+
+def test_traced_rays_keep_their_path_and_branch():
+    system = OpticalSystem()
+    system.set_source(Source([0, 0, 0], [0, 0, 1]))
+    system.add(Mirror("M", [0, 0, 10]), Detector("D", [0, 0, -10]))
+    (ray,) = system.trace()
+    assert ray.branch_id == "root.0.R"
+    assert ray.termination_reason == "detector"
+    assert ray.path[:, 2] == pytest.approx([0, 10, 10 - 1e-6, -10], abs=1e-9)
 
 
 def test_wavefront_error_is_added_to_the_optical_path():

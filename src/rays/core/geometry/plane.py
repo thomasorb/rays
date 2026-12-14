@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 from .transform import Transform
 
 #: Below this |direction·normal| a ray is considered parallel to the plane.
@@ -16,17 +18,16 @@ class Plane:
     def __init__(self, transform: Transform):
         self.transform = transform
 
-    def intersect(self, ray_origin, ray_direction) -> float | None:
+    def intersect(self, origins, directions) -> np.ndarray:
         """
-        Distance along the ray to the plane, or ``None`` when the ray is
-        parallel to the plane or the plane is behind (or at) the origin.
+        Distances along rays ``(N, 3)`` to the plane; ``inf`` where a ray is
+        parallel to the plane or the plane is behind (or at) its origin.
         """
-        origin = self.transform.world_to_local_point(ray_origin)
-        direction = self.transform.world_to_local_vector(ray_direction)
-        dz = direction[2]
-        if abs(dz) < PARALLEL_TOLERANCE:
-            return None
-        distance = -origin[2] / dz
-        if distance <= MIN_DISTANCE:
-            return None
-        return distance
+        # Only the local z components are needed: z = (p - position)·normal.
+        normal = self.transform.normal_world
+        oz = (np.asarray(origins) - self.transform.position) @ normal
+        dz = np.asarray(directions) @ normal
+        with np.errstate(divide="ignore", invalid="ignore"):
+            distance = -oz / dz
+        miss = (np.abs(dz) < PARALLEL_TOLERANCE) | ~(distance > MIN_DISTANCE)
+        return np.where(miss, np.inf, distance)

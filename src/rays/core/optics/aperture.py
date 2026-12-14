@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 from ..geometry import AnnularAperture
+from ..tracing.batch import RayBatch
 from .base import SurfaceElement
 
 
@@ -28,9 +31,9 @@ class Aperture(SurfaceElement):
         self.outer_diameter = float(outer_diameter)
         self.aperture = AnnularAperture(self.diameter, self.outer_diameter)
 
-    def interact(self, ray) -> list:
-        ray.stop(f"blocked by aperture {self.name}")
-        return [ray]
+    def interact(self, rays: RayBatch) -> RayBatch:
+        rays.stop(np.ones(len(rays), dtype=bool), f"blocked by aperture {self.name}")
+        return RayBatch.concatenate([], rays.context)
 
     def outlines(self):
         inner = self.transform.local_to_world_point(self.aperture.inner.outline())

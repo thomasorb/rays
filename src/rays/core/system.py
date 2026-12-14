@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .tracing import Ray, RayBundle, Tracer
+from .tracing import Ray, RayBatch, Tracer
 
 
 class OpticalSystem:
@@ -27,7 +27,7 @@ class OpticalSystem:
         #: Components as added by the user (plates, corner cubes, ...).
         self.components = []
         self.source = None
-        self.last_rays = []
+        self.last_rays = ()
 
     # ------------------------------------------------------------------
     # Building
@@ -77,37 +77,30 @@ class OpticalSystem:
 
     def clear(self):
         self.clear_detectors()
-        self.last_rays = []
+        self.last_rays = ()
 
     def randomize_wavefront_errors(self):
         for element in self.elements:
             element.randomize_wavefront_error()
 
-    def trace(self, progress=None) -> list:
+    def trace(self):
         """
         Emit the source rays and trace them; detectors are cleared first.
 
-        ``progress`` is an optional wrapper around the iterable of source
-        rays, for example ``tqdm.tqdm``.
-        Returns all finished rays (also kept in ``self.last_rays``).
+        ``source.emit()`` may return a :class:`RayBatch`, a :class:`Ray` or a
+        list of rays. Returns all finished rays (also kept in
+        ``self.last_rays``).
         """
         if self.source is None:
             raise RuntimeError("No source defined.")
         self.clear()
-
         emitted = self.source.emit()
         if isinstance(emitted, Ray):
-            emitted = RayBundle([emitted])
-        if not isinstance(emitted, RayBundle):
-            raise TypeError(f"Unsupported emitted object: {type(emitted)}")
-
-        source_rays = progress(emitted) if progress is not None else emitted
-        all_rays = []
-        for ray in source_rays:
-            all_rays.extend(self.tracer.trace(ray))
-
-        self.last_rays = all_rays
-        return all_rays
+            emitted = [emitted]
+        if not isinstance(emitted, RayBatch):
+            emitted = RayBatch.from_rays(emitted)
+        self.last_rays = self.tracer.trace(emitted)
+        return self.last_rays
 
     def run_monte_carlo(self, n_iter: int, detector1, detector2):
         """

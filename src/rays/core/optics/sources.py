@@ -1,5 +1,6 @@
 """
-Light sources. A source's :meth:`emit` returns the rays to trace.
+Light sources. A source's :meth:`emit` returns the rays to trace, as a
+:class:`~rays.core.tracing.RayBatch`.
 
 Each emitted ray is a separate *source sample* named ``root.<i>``; rays from
 different samples are mutually incoherent (see :mod:`.detector`).
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..tracing import Ray, RayBundle
+from ..tracing import RayBatch
 
 
 def _unit(vector) -> np.ndarray:
@@ -41,18 +42,8 @@ class Source:
         self.direction = _unit(direction)
         self.wavelength = float(wavelength)
 
-    def emit(self) -> RayBundle:
-        return RayBundle(
-            [
-                Ray(
-                    origin=self.position,
-                    direction=self.direction,
-                    wavelength=self.wavelength,
-                    complex_amplitude=1.0,
-                    branch_id="root.0",
-                )
-            ]
-        )
+    def emit(self) -> RayBatch:
+        return RayBatch([self.position], self.direction, self.wavelength, 1.0)
 
 
 class CircularBundleSource:
@@ -83,22 +74,16 @@ class CircularBundleSource:
         self.n_rays = int(n_rays)
         self.seed = seed
 
-    def emit(self) -> RayBundle:
+    def emit(self) -> RayBatch:
         rng = np.random.default_rng(self.seed)
-        amplitude = 1.0 / np.sqrt(self.n_rays)
         u, v = transverse_basis(self.direction)
-        rays = []
-        for i in range(self.n_rays):
-            r = self.radius * np.sqrt(rng.random())  # uniform over the disc
-            theta = 2.0 * np.pi * rng.random()
-            origin = self.position + r * np.cos(theta) * u + r * np.sin(theta) * v
-            rays.append(
-                Ray(
-                    origin=origin,
-                    direction=self.direction,
-                    wavelength=self.wavelength,
-                    complex_amplitude=amplitude,
-                    branch_id=f"root.{i}",
-                )
-            )
-        return RayBundle(rays)
+        # Uniform over the disc (same draw order as one ray at a time).
+        r, theta = rng.random((self.n_rays, 2)).T
+        r = self.radius * np.sqrt(r)
+        theta = 2.0 * np.pi * theta
+        origins = (
+            self.position
+            + (r * np.cos(theta))[:, None] * u
+            + (r * np.sin(theta))[:, None] * v
+        )
+        return RayBatch(origins, self.direction, self.wavelength, 1.0 / np.sqrt(self.n_rays))

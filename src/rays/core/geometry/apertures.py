@@ -1,9 +1,9 @@
 """
 Shapes of finite planar surfaces, in the local ``z = 0`` plane.
 
-A shape answers two questions: does a local point lie on the surface
-(:meth:`contains`), and what is its outline (:meth:`outline`) for drawing and
-picking.
+A shape answers two questions: do local points lie on the surface
+(:meth:`contains`, for one point ``(3,)`` or many ``(N, 3)``), and what is its
+outline (:meth:`outline`) for drawing and picking.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ class RectangularAperture:
         self.width = float(width)
         self.height = float(height)
 
-    def contains(self, local_point) -> bool:
-        return (
-            abs(local_point[0]) <= self.width / 2
-            and abs(local_point[1]) <= self.height / 2
+    def contains(self, local_points):
+        local_points = np.asarray(local_points)
+        return (np.abs(local_points[..., 0]) <= self.width / 2) & (
+            np.abs(local_points[..., 1]) <= self.height / 2
         )
 
     def outline(self) -> np.ndarray:
@@ -40,8 +40,9 @@ class CircularAperture:
     def radius(self) -> float:
         return self.diameter / 2
 
-    def contains(self, local_point) -> bool:
-        return local_point[0] ** 2 + local_point[1] ** 2 <= self.radius**2
+    def contains(self, local_points):
+        local_points = np.asarray(local_points)
+        return local_points[..., 0] ** 2 + local_points[..., 1] ** 2 <= self.radius**2
 
     def outline(self) -> np.ndarray:
         """Closed circular outline, shape (n_outline_points, 3)."""
@@ -62,10 +63,8 @@ class AnnularAperture:
         self.inner = CircularAperture(inner_diameter)
         self.outer = CircularAperture(outer_diameter)
 
-    def contains(self, local_point) -> bool:
-        return self.outer.contains(local_point) and not self.inner.contains(
-            local_point
-        )
+    def contains(self, local_points):
+        return self.outer.contains(local_points) & ~self.inner.contains(local_points)
 
     def outline(self) -> np.ndarray:
         return self.outer.outline()

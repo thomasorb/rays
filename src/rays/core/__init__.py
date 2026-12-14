@@ -18,7 +18,7 @@ from .materials import AIR, BK7, ConstantIndex, FusedSilica, Material, Sellmeier
 from .optics import *  # noqa: F401,F403 - re-export every component and source
 from .optics import __all__ as _optics_all
 from .system import OpticalSystem
-from .tracing import Ray, RayBundle, Tracer
+from .tracing import Ray, RayBatch, Tracer
 
 __all__ = [
     "AIR",
@@ -29,7 +29,7 @@ __all__ = [
     "Material",
     "OpticalSystem",
     "Ray",
-    "RayBundle",
+    "RayBatch",
     "SellmeierMaterial",
     "Tracer",
     "component_class",
