@@ -1,0 +1,124 @@
+{
+  "format": 2,
+  "source": {
+    "kind": "bundle",
+    "position": [
+      -66.0,
+      -0.0,
+      -0.0
+    ],
+    "direction": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "wavelength": 6.328e-07,
+    "radius": 1.0,
+    "n_rays": 5,
+    "seed": 0,
+    "polarization_deg": 0.0,
+    "ellipticity_deg": 0.0,
+    "polarized": true
+  },
+  "components": [
+    {
+      "type": "CircularPlateBeamSplitter",
+      "name": "BSW24",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation_deg": [
+        180.0,
+        45.0,
+        180.0
+      ],
+      "params": {
+        "diameter": 50.8,
+        "thickness": 8.0,
+        "material": {
+          "name": "BK7",
+          "n": 1.5150891983370924
+        },
+        "R": 0.5,
+        "T": 0.5,
+        "wedge_angle_deg": 0.5,
+        "back_R": 0.04,
+        "back_T": 0.96
+      }
+    },
+    {
+      "type": "CornerCube",
+      "name": "CC1",
+      "position": [
+        44.959,
+        0.0,
+        -8.188
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "params": {
+        "aperture": 22.9,
+        "R": 1.0
+      }
+    },
+    {
+      "type": "CornerCube",
+      "name": "CC2",
+      "position": [
+        -6.0,
+        0.0,
+        50.0
+      ],
+      "rotation_deg": [
+        0.0,
+        -90.0,
+        0.0
+      ],
+      "params": {
+        "aperture": 22.9,
+        "R": 1.0
+      }
+    },
+    {
+      "type": "Detector",
+      "name": "DET1",
+      "position": [
+        -80.0,
+        0.0,
+        -12.0
+      ],
+      "rotation_deg": [
+        0.0,
+        -90.0,
+        0.0
+      ],
+      "params": {
+        "width": 3.6,
+        "height": 3.6
+      }
+    },
+    {
+      "type": "Detector",
+      "name": "DET2",
+      "position": [
+        -8.93,
+        0.0,
+        -80.0
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "params": {
+        "width": 3.6,
+        "height": 3.6
+      }
+    }
+  ]
+}

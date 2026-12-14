@@ -202,3 +202,25 @@ def test_rays_leaving_the_system_are_extended_for_display():
     assert ray.termination_reason == "left the system"
     assert ray.path[-1] == pytest.approx([40, 0, 0])
     assert ray.opl == 0.0
+
+
+@pytest.mark.parametrize("cube_type", [SolidCornerCube])
+def test_corner_cube_roll_about_its_axis_matters(cube_type):
+    """
+    Rolling the cube about its optical axis rolls its faces. (Not for the
+    hollow cube with ideal mirrors: three orthogonal mirror images make -E
+    whatever the roll.)
+    """
+    stokes = []
+    for roll in (0, 30):
+        rotation = Rotation.from_euler("y", -90, degrees=True) * Rotation.from_euler(
+            "x", roll, degrees=True
+        )
+        params = {"material": GLASS} if cube_type is SolidCornerCube else {}
+        cube = cube_type("CC", [0, 0, 50], rotation, aperture=25.4, **params)
+        assert cube.optical_axis == pytest.approx([0, 0, 1])
+        system = polarized_system(
+            cube, Detector("D", [0, 0, -60], width=60, height=60), origin=(3, 2, -50)
+        )
+        stokes.append(system.detector_by_name("D").stokes())
+    assert not np.allclose(stokes[0], stokes[1], atol=1e-3)

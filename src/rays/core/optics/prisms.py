@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 from ..config import config
 from ..geometry import CircularAperture, PolygonAperture, RectangularAperture, Transform
 from ..materials import AIR, BK7, Material
+from .corner_cube import _DIAGONAL_TO_X
 from .interfaces import DEFAULT_PHASE_REFLECTION, Interface
 from .volumes import OpticalVolume
 
@@ -164,7 +165,10 @@ class SolidCornerCube(_SolidElement):
         self.transform = Transform(position, rotation)
         axis = rotation.apply(_X_AXIS)
         self.optical_axis = axis / np.linalg.norm(axis)
-        cube_rotation, _ = Rotation.align_vectors([self.optical_axis], [_CUBE_DIAGONAL])
+        # The cube frame is attached to ``rotation``: its diagonal (1, 1, 1)
+        # is the local +x axis, so the roll of the cube about its optical
+        # axis follows the roll of ``rotation`` (it matters for polarization).
+        cube_rotation = rotation * _DIAGONAL_TO_X
         self.cube_rotation = cube_rotation
 
         # Cube frame: back faces x = h, y = h, z = h, vertex at (h, h, h),

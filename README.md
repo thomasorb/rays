@@ -114,7 +114,9 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
   radius is convex and a negative one concave (usual lens convention:
   biconvex lens `radius1 > 0`, `radius2 < 0`; focusing mirror `radius < 0`).
 * A corner cube (hollow or solid) looks along the local `+x` axis of its
-  rotation (only that direction is used, not the roll about it). Its three
+  rotation; rolling the rotation about that axis rolls the cube (seen along
+  the axis, one edge points to local +y by default, so that no edge lies in
+  the horizontal plane of the beams). Its three
   back faces are the inner faces of one corner of a cube centred on
   `position`; the vertex is `√3/2 × mirror_size` further along the axis.
 * Polarization angles are measured from horizontal (the xz plane) towards

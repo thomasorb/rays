@@ -12,6 +12,14 @@ from .interfaces import Mirror
 
 _X_AXIS = np.array([1.0, 0.0, 0.0])
 _CUBE_DIAGONAL = np.ones(3) / np.sqrt(3)
+#: Fixed rotation taking the cube diagonal onto the local x axis. Seen along
+#: the axis, one edge between two faces then points along local +y (the
+#: others at ±120°), so no edge lies in the local xz plane through the axis,
+#: where beams usually travel.
+_DIAGONAL_TO_X = Rotation.align_vectors(
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    [_CUBE_DIAGONAL, np.array([0.5, 0.5, -1.0]) / np.sqrt(1.5)],
+)[0]
 
 
 class CornerCube(Component):
@@ -22,8 +30,8 @@ class CornerCube(Component):
     corner of a cube of side ``mirror_size`` centred on ``position``; that
     corner (the vertex) is ``√3/2 × mirror_size`` from ``position`` along
     the optical axis. The cube looks along its optical axis,
-    which is the local ``+x`` axis of ``rotation`` (only the direction of
-    that axis is used: the roll about it is not). ``aperture`` is the clear
+    which is the local ``+x`` axis of ``rotation`` (the roll of
+    ``rotation`` about that axis rolls the cube). ``aperture`` is the clear
     aperture diameter; the three square mirrors have side
     ``mirror_size = √3/2 × aperture``.
     """
@@ -50,7 +58,10 @@ class CornerCube(Component):
 
         # Rotation that maps the cube diagonal (1, 1, 1) onto the optical axis;
         # in that frame the three mirrors are the planes x=0, y=0 and z=0.
-        cube_rotation, _ = Rotation.align_vectors([self.optical_axis], [_CUBE_DIAGONAL])
+        # The cube frame is attached to ``rotation``: its diagonal (1, 1, 1)
+        # is the local +x axis, so the roll of the cube about its optical
+        # axis follows the roll of ``rotation`` (it matters for polarization).
+        cube_rotation = self.rotation * _DIAGONAL_TO_X
         self.cube_rotation = cube_rotation
 
         half = self.mirror_size / 2
