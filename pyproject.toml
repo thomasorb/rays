@@ -12,7 +12,8 @@ dependencies = ["numpy", "scipy", "matplotlib"]
 
 [project.optional-dependencies]
 gui = ["ttkbootstrap"]
-3d = ["pyvista"]
+qt = ["PyQt6"]
+3d = ["pyvista", "pyvistaqt"]
 test = ["pytest"]
 
 [project.scripts]

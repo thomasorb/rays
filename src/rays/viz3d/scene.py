@@ -194,17 +194,22 @@ def component_of_actor(plotter, actor) -> str | None:
     return None
 
 
-def build_scene(plotter, system, rays=None, source=None, labels=True, selected=None):
+def build_scene(
+    plotter, system, rays=None, source=None, labels=True, selected=None,
+    color_of=component_color, label_color=None,
+):
     """
     Add every component of ``system``, the source (any object with
     ``position`` and ``direction``, e.g. a ``SourceSpec``) and ``rays`` to
     a ``pyvista.Plotter``. The component named ``selected`` is outlined.
     Only the components can be picked (see :func:`component_of_actor`).
+    ``color_of(type_name)`` gives the colour of a component type and
+    ``label_color`` the colour of the labels (default: pyvista's).
     Returns the plotter.
     """
     label_points, label_names = [], []
     for component in system.components:
-        color = mcolors.to_hex(component_color(type(component).__name__))
+        color = mcolors.to_hex(color_of(type(component).__name__))
         meshes = component_meshes(component)
         is_volume = isinstance(component, OpticalVolume)
         count = iter(range(1_000_000))
@@ -263,6 +268,7 @@ def build_scene(plotter, system, rays=None, source=None, labels=True, selected=N
         actor = plotter.add_point_labels(
             np.array(label_points), label_names, font_size=11, point_size=1,
             shape=None, show_points=False, always_visible=True,
+            **({} if label_color is None else {"text_color": label_color}),
         )
         actor.SetPickable(False)
     return plotter

@@ -19,6 +19,7 @@ in this list:
 | `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
 | `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista |
 | `rays.gui` | Tkinter editor | `rays.core`, `rays.viz`, ttkbootstrap (`rays.viz3d` if pyvista is installed) |
+| `rays.qtgui` | Qt editor, dark theme (`rays --qt`) | `rays.core`, `rays.viz`, helpers of `rays.gui`, PyQt6 (`rays.viz3d` with pyvistaqt) |
 
 `rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
 
@@ -26,7 +27,8 @@ in this list:
 
 ```bash
 pip install -e ".[gui,test]"     # from the repository root
-pip install -e ".[3d]"           # optional: 3D view (pyvista)
+pip install -e ".[qt,3d]"        # optional: Qt editor, 3D view (pyvista, pyvistaqt)
+rays --qt                        # Qt editor (dark theme)
 rays                             # or: python -m rays
 ```
 
@@ -339,6 +341,12 @@ reads that file.
   it (outlined in orange, opened in the panel). Drag to rotate, right-drag,
   middle-drag or shift-drag to pan, scroll to zoom, double-click or `r` to
   reset. Outside the editor: `rays.viz3d.show(system, rays)`.
+* **Qt editor** (`rays --qt`): same features in a PyQt6 window with a dark
+  theme; editing panel and Config in tabs on the right, the log in a
+  bottom dock (View menu). The selected component is highlighted in the 2D
+  plot too. Its 3D view is a native VTK window (pyvistaqt): left drag
+  rotates, shift or middle drag pans, wheel or right drag zooms, `r`
+  resets, a click selects.
 * **Component panel**: generated from the component's parameters.
 * **Trace panel**: source settings (single ray or bundle, random seed; leave
   the seed empty for new rays at each trace) and the Trace button. The debug
