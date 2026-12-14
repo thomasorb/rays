@@ -78,11 +78,9 @@ def plot_component(component, view: str = "xz", ax=None, color=None, label=True)
     outlines = component.outlines()
 
     if isinstance(component, OpticalVolume):
-        front, back = outlines
-        # Glass: quadrilaterals joining matching points of both faces.
-        for k in range(len(front) - 1):
-            quad = np.array([front[k], front[k + 1], back[k + 1], back[k]])
-            ax.fill(quad[:, i], quad[:, j], color=color, alpha=0.15, lw=0, zorder=5)
+        # Glass between the faces.
+        for polygon in component.fill_polygons():
+            ax.fill(polygon[:, i], polygon[:, j], color=color, alpha=0.15, lw=0, zorder=5)
         for outline in outlines:
             ax.plot(outline[:, i], outline[:, j], color=color, linewidth=2, zorder=20)
     else:
@@ -116,14 +114,23 @@ def plot_rays(rays, view: str = "xz", ax=None, **kwargs):
     intensity = np.maximum(
         [ray.relative_intensity for ray in rays], config.MIN_RELATIVE_INTENSITY
     )
-    options = dict(
-        colors=colormaps[style.RAY_COLORMAP](ray_norm()(intensity)),
-        linewidths=1.5,
-        alpha=style.RAY_ALPHA,
-        zorder=1,
-    )
-    options.update(kwargs)
-    ax.add_collection(LineCollection(paths, **options))
+    colors = colormaps[style.RAY_COLORMAP](ray_norm()(intensity))
+    # Rays that left the system are dashed, so that leaks stand out.
+    escaped = np.array([ray.termination_reason == "left the system" for ray in rays])
+    for selection, linestyle in ((~escaped, "solid"), (escaped, "dashed")):
+        if not selection.any():
+            continue
+        options = dict(
+            colors=colors[selection],
+            linewidths=1.5,
+            linestyles=linestyle,
+            alpha=style.RAY_ALPHA,
+            zorder=1,
+        )
+        options.update(kwargs)
+        ax.add_collection(
+            LineCollection([p for p, keep in zip(paths, selection) if keep], **options)
+        )
     ax.autoscale_view()
     return paths
 

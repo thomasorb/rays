@@ -18,7 +18,10 @@ class CornerCube(Component):
     """
     Corner cube retroreflector.
 
-    ``position`` is the corner vertex. The cube looks along its optical axis,
+    The three square mirrors (reflectance ``R``) are the inner faces of one
+    corner of a cube of side ``mirror_size`` centred on ``position``; that
+    corner (the vertex) is ``√3/2 × mirror_size`` from ``position`` along
+    the optical axis. The cube looks along its optical axis,
     which is the local ``+x`` axis of ``rotation`` (only the direction of
     that axis is used: the roll about it is not). ``aperture`` is the clear
     aperture diameter; the three square mirrors have side
@@ -31,11 +34,13 @@ class CornerCube(Component):
         position=None,
         rotation=None,
         aperture: float = 10.0,
+        R: float = 1.0,
     ):
         if aperture <= 0:
             raise ValueError(f"aperture must be positive (got {aperture}).")
         self.name = name
         self.aperture = float(aperture)
+        self.R = float(R)
         self.mirror_size = np.sqrt(3) / 2 * self.aperture
         self._position = np.zeros(3) if position is None else np.asarray(position, dtype=float)
 
@@ -61,15 +66,16 @@ class CornerCube(Component):
                 rotation=cube_rotation * local_rotation,
                 width=self.mirror_size,
                 height=self.mirror_size,
+                R=self.R,
             )
             for label, local_center, local_rotation in mirror_poses
         )
 
     @classmethod
-    def from_optical_axis(cls, name, position, optical_axis, aperture: float):
+    def from_optical_axis(cls, name, position, optical_axis, aperture: float, **params):
         """Build a corner cube looking along ``optical_axis`` (3-vector)."""
         rotation, _ = Rotation.align_vectors([optical_axis], [_X_AXIS])
-        return cls(name=name, position=position, rotation=rotation, aperture=aperture)
+        return cls(name=name, position=position, rotation=rotation, aperture=aperture, **params)
 
     # ------------------------------------------------------------------
 

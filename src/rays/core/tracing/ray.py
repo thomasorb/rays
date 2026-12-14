@@ -38,6 +38,8 @@ class Ray:
         #: Vacuum wavelength in metres.
         self.wavelength = float(wavelength)
         self.complex_amplitude = complex(complex_amplitude)
+        #: Unit complex polarization vector (None: horizontal).
+        self.polarization = None
         #: Intensity of the source ray this ray descends from.
         self.initial_intensity = abs(self.complex_amplitude) ** 2
         self.generation = 0
@@ -60,6 +62,7 @@ class Ray:
         ray.direction = rays.direction[i]
         ray.wavelength = float(rays.wavelength[i])
         ray.complex_amplitude = complex(rays.amplitude[i])
+        ray.polarization = rays.polarization[i]
         ray.initial_intensity = float(rays.initial_intensity[i])
         ray.generation = int(rays.generation[i])
         ray.geometric_length = float(rays.length[i])

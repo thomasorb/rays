@@ -101,9 +101,32 @@ class SurfaceElement(OpticalElement, abstract=True):
         inside = self.aperture.contains(self.transform.world_to_local_point(hits))
         return np.where(finite & inside, distance, np.inf)
 
+    def _lift(self, local_points) -> np.ndarray:
+        """Put local (x, y, ·) points on the surface and return them in world."""
+        points = np.array(local_points, dtype=float)
+        points[:, 2] = self.surface.sag(points[:, 0], points[:, 1])
+        return self.transform.local_to_world_point(points)
+
     def get_outline(self):
         """World-space closed outline of the surface."""
-        return self.transform.local_to_world_point(self.aperture.outline())
+        return self._lift(self.aperture.outline())
+
+    def profiles(self, n_points: int = 65, always: bool = False):
+        """
+        Two cuts of a curved surface through its vertex, along local x and
+        y (so that its curvature shows in every view). Empty for a plane,
+        unless ``always``.
+        """
+        if not (self.surface.curved or always):
+            return []
+        outline = self.aperture.outline()
+        half = np.max(np.abs(outline[:, :2]), axis=0)
+        t = np.linspace(-1, 1, n_points)
+        zeros = np.zeros_like(t)
+        return [
+            self._lift(np.column_stack([t * half[0], zeros, zeros])),
+            self._lift(np.column_stack([zeros, t * half[1], zeros])),
+        ]
 
     def outlines(self):
-        return [self.get_outline()]
+        return [self.get_outline(), *self.profiles()]

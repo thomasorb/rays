@@ -29,6 +29,38 @@ LABEL_SOURCE, LABEL_REFLECTED, LABEL_TRANSMITTED = 0, 1, 2
 _LABEL_TEXT = {LABEL_REFLECTED: "R", LABEL_TRANSMITTED: "T"}
 
 
+def polarization_basis(directions):
+    """
+    Horizontal and vertical unit vectors ``(h, v)`` transverse to unit
+    ``directions`` (N, 3). "Vertical" is the part of +y orthogonal to the
+    ray (+z for a ray along y), "horizontal" is ``v × k``, so that
+    ``(h, v, k)`` is right-handed.
+    """
+    directions = np.atleast_2d(directions)
+    up = np.tile([0.0, 1.0, 0.0], (len(directions), 1))
+    along_y = np.abs(directions[:, 1]) > 0.999
+    up[along_y] = [0.0, 0.0, 1.0]
+    v = up - np.einsum("ij,ij->i", up, directions)[:, None] * directions
+    v /= np.linalg.norm(v, axis=1)[:, None]
+    h = np.cross(v, directions)
+    return h, v
+
+
+def jones_vector(angle_deg: float = 0.0, ellipticity_deg: float = 0.0) -> np.ndarray:
+    """
+    Jones vector (h, v components) of a polarization ellipse: ``angle_deg``
+    from horizontal towards vertical, ``ellipticity_deg`` = ±45 for
+    circular light (+: counter-clockwise seen facing the source).
+    """
+    psi, chi = np.radians(angle_deg), np.radians(ellipticity_deg)
+    return np.array(
+        [
+            np.cos(psi) * np.cos(chi) - 1j * np.sin(psi) * np.sin(chi),
+            np.sin(psi) * np.cos(chi) + 1j * np.cos(psi) * np.sin(chi),
+        ]
+    )
+
+
 class _Table:
     """Objects <-> integer ids; objects are matched with ``==``."""
 
@@ -154,7 +186,9 @@ class RayBatch:
     N rays as arrays (lengths in mm, wavelengths in metres):
 
     ``origin``, ``direction`` (N, 3); ``wavelength``; complex ``amplitude``
-    (including interface phases, not the propagation phase);
+    (including interface phases, not the propagation phase); unit complex
+    ``polarization`` vector (N, 3), orthogonal to the direction, so that the
+    electric field is ``amplitude · exp(2iπ·OPL/λ) · polarization``;
     ``initial_intensity`` of the source ray; ``opl`` and ``length`` (optical
     and geometric path lengths); ``generation`` (number of splits);
     ``sample`` (source-sample index: rays of one sample are coherent);
@@ -164,7 +198,8 @@ class RayBatch:
     """
 
     ARRAYS = (
-        "origin", "direction", "wavelength", "amplitude", "initial_intensity",
+        "origin", "direction", "wavelength", "amplitude", "polarization",
+        "initial_intensity",
         "opl", "length", "generation", "sample", "medium", "volume",
         "node", "parent", "label", "reason",
     )
@@ -177,6 +212,7 @@ class RayBatch:
         amplitude=1.0,
         sample=None,
         context: TraceContext | None = None,
+        polarization=None,
     ):
         self.origin = np.array(origin, dtype=float).reshape(-1, 3)
         n = len(self.origin)
@@ -185,6 +221,10 @@ class RayBatch:
         self.wavelength = np.broadcast_to(np.asarray(wavelength, dtype=float), (n,)).copy()
         self.amplitude = np.broadcast_to(np.asarray(amplitude, dtype=complex), (n,)).copy()
         self.initial_intensity = np.abs(self.amplitude) ** 2
+        if polarization is None:
+            polarization = polarization_basis(self.direction)[0]  # horizontal
+        polarization = np.broadcast_to(np.asarray(polarization, dtype=complex), (n, 3))
+        self.polarization = polarization / np.linalg.norm(polarization, axis=1)[:, None]
         self.opl = np.zeros(n)
         self.length = np.zeros(n)
         self.generation = np.zeros(n, dtype=int)
@@ -208,6 +248,12 @@ class RayBatch:
             [ray.complex_amplitude for ray in rays],
             sample=np.arange(len(rays)),
             context=context,
+            polarization=[
+                polarization_basis(ray.direction)[0][0]
+                if ray.polarization is None
+                else ray.polarization
+                for ray in rays
+            ],
         )
         batch.medium = np.array(
             [batch.context.media.id(ray.current_material) for ray in rays], dtype=int
@@ -271,27 +317,55 @@ class RayBatch:
 
     @property
     def field(self) -> np.ndarray:
-        """Complex field: amplitude × exp(2iπ·OPL/λ)."""
+        """Complex scalar field: amplitude × exp(2iπ·OPL/λ)."""
         phase = 2 * np.pi * self.opl * LENGTH_UNIT_M / self.wavelength
         return self.amplitude * np.exp(1j * phase)
+
+    @property
+    def field_vector(self) -> np.ndarray:
+        """Electric field vectors (N, 3): ``field × polarization``."""
+        return self.field[:, None] * self.polarization
 
     @property
     def alive(self) -> np.ndarray:
         return np.equal(self.reason, None)
 
+    def apply_jones(self, new_fields):
+        """
+        Replace the polarization of every ray by ``new_fields`` (N, 3), the
+        image of its unit polarization vector by an optical element. The
+        intensity changes by |new|², and the phase of the projection of the
+        new field on the old polarization goes into the scalar amplitude,
+        so that a non-polarizing element only changes the amplitude.
+        """
+        new_fields = np.asarray(new_fields, dtype=complex)
+        norm = np.linalg.norm(new_fields, axis=1)
+        projection = np.einsum("ij,ij->i", self.polarization.conj(), new_fields)
+        phase = np.where(np.abs(projection) > 1e-12, projection / np.abs(projection + 0j), 1.0)
+        safe = np.where(norm > 0, norm, 1.0)
+        self.amplitude = self.amplitude * norm * phase
+        self.polarization = np.where(
+            norm[:, None] > 0, new_fields / (safe * phase)[:, None], self.polarization
+        )
+
     def stop(self, mask, reason: str):
         """Stop the selected rays that are still alive."""
         self.reason[np.asarray(mask) & self.alive] = reason
 
-    def spawn(self, index, direction, amplitude_factor, label, medium, volume) -> "RayBatch":
+    def spawn(
+        self, index, direction, amplitude_factor, label, medium, volume, polarization=None
+    ) -> "RayBatch":
         """
         Children of the rays ``index`` (e.g. their reflections): new
-        direction, amplitude multiplied by ``amplitude_factor``, one more
-        generation. They are not yet in the history.
+        direction, amplitude multiplied by ``amplitude_factor``, new
+        ``polarization`` (default: unchanged), one more generation. They are
+        not yet in the history.
         """
         children = self.take(index)
         children.direction = np.broadcast_to(direction, children.direction.shape).copy()
         children.amplitude = children.amplitude * amplitude_factor
+        if polarization is not None:
+            children.polarization = np.asarray(polarization, dtype=complex).copy()
         children.generation = children.generation + 1
         children.parent = self.node[index]
         children.node = np.full(len(children), -1)

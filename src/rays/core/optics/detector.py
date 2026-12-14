@@ -5,7 +5,7 @@ Hits are grouped by source sample (``RayBatch.sample``, the ``<i>`` of the
 ``root.<i>`` branch prefix). Rays of the same sample are mutually coherent, so their fields are
 added before squaring; different samples are added in intensity:
 
-    intensity = Σ_samples |Σ_hits E|²
+    intensity = Σ_samples |Σ_hits E|²     (E: electric field vectors)
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ class Detector(SurfaceElement):
                 rays.opl.copy(),
                 rays.field,
                 rays.node.copy(),
+                rays.field_vector,
             )
         )
         self._history = rays.context.history
@@ -75,8 +76,10 @@ class Detector(SurfaceElement):
                 columns = [
                     np.zeros(0, dtype=int), np.zeros((0, 3)), np.zeros(0),
                     np.zeros(0, dtype=complex), np.zeros(0, dtype=int),
+                    np.zeros((0, 3), dtype=complex),
                 ]
-            self._cache = dict(zip(("sample", "position", "opl", "field", "node"), columns))
+            names = ("sample", "position", "opl", "field", "node", "field_vector")
+            self._cache = dict(zip(names, columns))
         return self._cache
 
     @property
@@ -95,8 +98,13 @@ class Detector(SurfaceElement):
 
     @property
     def fields(self) -> np.ndarray:
-        """Complex field of each hit."""
+        """Complex scalar field of each hit (amplitude and phase)."""
         return self._arrays()["field"]
+
+    @property
+    def field_vectors(self) -> np.ndarray:
+        """Electric field vector of each hit (world frame), shape (N, 3)."""
+        return self._arrays()["field_vector"]
 
     @property
     def hits(self) -> list[dict]:
@@ -125,13 +133,22 @@ class Detector(SurfaceElement):
     # ------------------------------------------------------------------
 
     def _sample_sums(self):
-        """Per source sample: coherent field sum and sum of |field|."""
-        samples, fields = self.samples, self.fields
+        """
+        Per source sample: coherent sum of the field vectors (N_samples, 3)
+        and sum of the field magnitudes.
+        """
+        samples, vectors = self.samples, self.field_vectors
         if not len(samples):
-            return np.zeros(0, dtype=complex), np.zeros(0)
+            return np.zeros((0, 3), dtype=complex), np.zeros(0)
         _, group = np.unique(samples, return_inverse=True)
-        coherent = np.bincount(group, fields.real) + 1j * np.bincount(group, fields.imag)
-        incoherent = np.bincount(group, np.abs(fields))
+        coherent = np.stack(
+            [
+                np.bincount(group, vectors[:, k].real) + 1j * np.bincount(group, vectors[:, k].imag)
+                for k in range(3)
+            ],
+            axis=1,
+        )
+        incoherent = np.bincount(group, np.linalg.norm(vectors, axis=1))
         return coherent, incoherent
 
     @property
@@ -141,9 +158,28 @@ class Detector(SurfaceElement):
 
     @property
     def intensity(self) -> float:
-        """Σ over samples of |Σ fields|²."""
+        """Σ over samples of |Σ field vectors|²."""
         coherent, _ = self._sample_sums()
         return float(np.sum(np.abs(coherent) ** 2))
+
+    def stokes(self) -> np.ndarray:
+        """
+        Stokes parameters (S0, S1, S2, S3) of the light on the detector,
+        summed over samples, in the detector's local (x, y) frame.
+        S1 > 0: polarized along local x; S3 > 0: circular, counter-clockwise
+        seen facing the incoming light along -z.
+        """
+        coherent, _ = self._sample_sums()
+        local = coherent @ self.transform.matrix
+        ex, ey = local[:, 0], local[:, 1]
+        return np.array(
+            [
+                np.sum(abs(ex) ** 2 + abs(ey) ** 2),
+                np.sum(abs(ex) ** 2 - abs(ey) ** 2),
+                np.sum(2 * (ex.conj() * ey).real),
+                np.sum(2 * (ex.conj() * ey).imag),
+            ]
+        )
 
     @property
     def incoherent_field_norm(self) -> float:
@@ -159,7 +195,7 @@ class Detector(SurfaceElement):
         """Σ|ΣE| / ΣΣ|E| over samples: 1 for perfect constructive interference."""
         coherent, incoherent = self._sample_sums()
         total = incoherent.sum()
-        return 0.0 if total == 0 else float(np.abs(coherent).sum() / total)
+        return 0.0 if total == 0 else float(np.linalg.norm(coherent, axis=1).sum() / total)
 
     # ------------------------------------------------------------------
     # Statistics

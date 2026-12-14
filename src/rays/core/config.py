@@ -95,6 +95,7 @@ config = Settings(
         "MAX_INTERACTIONS_PER_RAY": 1000,
         "GEOMETRY_EPSILON": 1e-6,
         "MIN_RELATIVE_INTENSITY": 1e-3,
+        "ESCAPED_RAY_LENGTH": 100.0,
     },
     descriptions={
         "MAX_RAY_GENERATION_DEPTH": (
@@ -111,6 +112,10 @@ config = Settings(
         "MIN_RELATIVE_INTENSITY": (
             "Rays whose intensity relative to their source ray falls below "
             "this value are stopped."
+        ),
+        "ESCAPED_RAY_LENGTH": (
+            "Length [mm] over which rays that leave the system are drawn "
+            "after their last surface (display only)."
         ),
     },
 )

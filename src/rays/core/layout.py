@@ -125,10 +125,20 @@ class SourceSpec:
     n_rays: int = 31
     #: Random seed of the bundle sampling; ``None`` draws new rays each trace.
     seed: int | None = 0
+    #: Polarization: angle from horizontal (xz plane) towards +y, ellipticity
+    #: (±45: circular), and False for natural (unpolarized) light.
+    polarization_deg: float = 0.0
+    ellipticity_deg: float = 0.0
+    polarized: bool = True
 
     def build(self):
+        polarization = dict(
+            polarization_deg=self.polarization_deg,
+            ellipticity_deg=self.ellipticity_deg,
+            polarized=self.polarized,
+        )
         if self.kind == "single":
-            return Source(self.position, self.direction, self.wavelength)
+            return Source(self.position, self.direction, self.wavelength, **polarization)
         if self.kind == "bundle":
             return CircularBundleSource(
                 position=self.position,
@@ -137,6 +147,7 @@ class SourceSpec:
                 radius=self.radius,
                 n_rays=self.n_rays,
                 seed=self.seed,
+                **polarization,
             )
         raise ValueError(f"Unknown source kind {self.kind!r}")
 

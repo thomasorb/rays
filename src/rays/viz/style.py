@@ -35,6 +35,11 @@ COMPONENT_COLORS = {
     "OpticalInterface": "dimgray",
     "CircularOpticalInterface": "dimgray",
     "Aperture": "black",
+    "CircularMirror": "royalblue",
+    "Lens": "#4FC3F7",
+    "WavePlate": "#AB47BC",
+    "PolarizingBeamSplitterCube": "#E91E63",
+    "SolidCornerCube": "#00BCD4",
 }
 
 FALLBACK_PALETTE = [

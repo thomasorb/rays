@@ -863,6 +863,22 @@ class OpticalEditorApp(ComponentPanelMixin):
         )
         row += 1
 
+        # Polarization of the source.
+        for key, label in (
+            ("polarization_deg", "Polarization angle [deg]"),
+            ("ellipticity_deg", "Ellipticity [deg] (±45: circular)"),
+        ):
+            self.trace_vars[key] = tk.DoubleVar(value=float(getattr(source, key)))
+            self._add_entry(label, self.trace_vars[key], row)
+            row += 1
+        self.trace_vars["polarized"] = tk.BooleanVar(value=bool(source.polarized))
+        ttk.Checkbutton(
+            self.panel_body,
+            text="Polarized (unchecked: natural light)",
+            variable=self.trace_vars["polarized"],
+        ).grid(row=row, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        row += 1
+
         ttk.Button(
             self.panel_body,
             text="Apply",
@@ -1175,6 +1191,13 @@ class OpticalEditorApp(ComponentPanelMixin):
             )
             seed = self.trace_vars["seed"].get().strip()
             self.model.source.seed = int(seed) if seed else None
+            self.model.source.polarization_deg = float(
+                self.trace_vars["polarization_deg"].get()
+            )
+            self.model.source.ellipticity_deg = float(
+                self.trace_vars["ellipticity_deg"].get()
+            )
+            self.model.source.polarized = bool(self.trace_vars["polarized"].get())
             self._clear_rays()
             self._rebuild_system()
 
@@ -2377,6 +2400,9 @@ class OpticalEditorApp(ComponentPanelMixin):
         ].set(
             source.n_rays
         )
+        for key in ("polarization_deg", "ellipticity_deg", "polarized"):
+            if key in self.trace_vars:
+                self.trace_vars[key].set(getattr(source, key))
         self.trace_vars["seed"].set(
             "" if source.seed is None else str(source.seed)
         )

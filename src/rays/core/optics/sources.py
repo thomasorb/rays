@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..tracing import RayBatch
+from ..tracing.batch import jones_vector, polarization_basis
 
 
 def _unit(vector) -> np.ndarray:
@@ -34,19 +35,62 @@ def transverse_basis(direction) -> tuple[np.ndarray, np.ndarray]:
     return u, v
 
 
-class Source:
+class _Polarized:
+    """
+    Polarization of a source: ``polarization_deg`` from horizontal (the xz
+    plane) towards vertical (+y), ``ellipticity_deg`` (±45: circular).
+    ``polarized=False`` gives natural light: every ray is emitted twice,
+    with two orthogonal polarizations that do not interfere.
+    """
+
+    def _init_polarization(self, polarization_deg, ellipticity_deg, polarized):
+        self.polarization_deg = float(polarization_deg)
+        self.ellipticity_deg = float(ellipticity_deg)
+        self.polarized = bool(polarized)
+
+    def _make_batch(self, origins, amplitude) -> RayBatch:
+        h, v = polarization_basis(self.direction)
+        jones = jones_vector(self.polarization_deg, self.ellipticity_deg)
+        states = [jones]
+        if not self.polarized:
+            states.append(np.array([-np.conj(jones[1]), np.conj(jones[0])]))
+            amplitude = amplitude / np.sqrt(2)
+        n = len(origins)
+        return RayBatch(
+            np.vstack([origins] * len(states)),
+            self.direction,
+            self.wavelength,
+            amplitude,
+            # Each copy is a separate (incoherent) sample.
+            sample=np.arange(n * len(states)),
+            polarization=np.vstack(
+                [np.tile(j[0] * h[0] + j[1] * v[0], (n, 1)) for j in states]
+            ),
+        )
+
+
+class Source(_Polarized):
     """A single ray of unit intensity."""
 
-    def __init__(self, position=(0, 0, 0), direction=(1, 0, 0), wavelength=632.8e-9):
+    def __init__(
+        self,
+        position=(0, 0, 0),
+        direction=(1, 0, 0),
+        wavelength=632.8e-9,
+        polarization_deg=0.0,
+        ellipticity_deg=0.0,
+        polarized=True,
+    ):
         self.position = np.asarray(position, dtype=float)
         self.direction = _unit(direction)
         self.wavelength = float(wavelength)
+        self._init_polarization(polarization_deg, ellipticity_deg, polarized)
 
     def emit(self) -> RayBatch:
-        return RayBatch([self.position], self.direction, self.wavelength, 1.0)
+        return self._make_batch(self.position[None, :], 1.0)
 
 
-class CircularBundleSource:
+class CircularBundleSource(_Polarized):
     """
     Collimated beam of ``n_rays`` parallel rays, uniformly distributed over a
     disc of ``radius`` (mm) centred on ``position``. The total intensity is 1
@@ -64,6 +108,9 @@ class CircularBundleSource:
         radius=2.0,
         n_rays=31,
         seed: int | None = None,
+        polarization_deg=0.0,
+        ellipticity_deg=0.0,
+        polarized=True,
     ):
         if n_rays < 1:
             raise ValueError("n_rays must be at least 1.")
@@ -73,6 +120,7 @@ class CircularBundleSource:
         self.radius = float(radius)
         self.n_rays = int(n_rays)
         self.seed = seed
+        self._init_polarization(polarization_deg, ellipticity_deg, polarized)
 
     def emit(self) -> RayBatch:
         rng = np.random.default_rng(self.seed)
@@ -86,4 +134,4 @@ class CircularBundleSource:
             + (r * np.cos(theta))[:, None] * u
             + (r * np.sin(theta))[:, None] * v
         )
-        return RayBatch(origins, self.direction, self.wavelength, 1.0 / np.sqrt(self.n_rays))
+        return self._make_batch(origins, 1.0 / np.sqrt(self.n_rays))

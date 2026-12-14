@@ -53,6 +53,7 @@ src/rays/presets/michelson.py
 src/rays/viz/__init__.py
 src/rays/viz/style.py
 src/rays/viz/views.py
+tests/test_cli.py
 tests/test_gui.py
 tests/test_layout.py
 tests/test_physics.py

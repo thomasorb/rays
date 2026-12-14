@@ -71,6 +71,19 @@ class OpticalVolume(Component, abstract=True):
     def outlines(self):
         return [self.front.get_outline(), self.back.get_outline()]
 
+    def fill_polygons(self):
+        """
+        Polygons showing the glass in drawings. By default, ``outlines()``
+        is read as (front, back) pairs of matching polylines, joined by
+        quadrilaterals.
+        """
+        outlines = self.outlines()
+        polygons = []
+        for front, back in zip(outlines[0::2], outlines[1::2]):
+            for k in range(len(front) - 1):
+                polygons.append(np.array([front[k], front[k + 1], back[k + 1], back[k]]))
+        return polygons
+
     # ------------------------------------------------------------------
     # Inside test
     # ------------------------------------------------------------------

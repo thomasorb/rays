@@ -7,8 +7,13 @@ from either side is split into
 * a reflected ray, amplitude × ``sqrt(R)·exp(i·phase_reflection)``,
 * a transmitted (refracted, Snell's law) ray, amplitude × ``sqrt(T)``.
 
-When refraction is impossible (total internal reflection), the power that
-would have been transmitted is reflected as well.
+The coating may be polarizing: separate powers ``Rs, Rp, Ts, Tp`` for the
+s and p components (relative to the plane of incidence).
+
+Polarization: the field of the reflected ray is the mirror image of the
+incoming field (``(I - 2nn)E``) times the coefficients, and the transmitted
+field keeps its s and p components. On total internal reflection, the s and
+p components get the Fresnel phases (|r| = 1), whatever the coating.
 
 Concrete classes only differ by their aperture and fixed parameters:
 :class:`OpticalInterface` (rectangular), :class:`CircularOpticalInterface`,
@@ -20,9 +25,9 @@ from __future__ import annotations
 import numpy as np
 
 from ..config import config
-from ..geometry import CircularAperture, RectangularAperture
+from ..geometry import CircularAperture, RectangularAperture, make_surface
 from ..materials import AIR, BK7, Material
-from ..tracing.batch import LABEL_REFLECTED, LABEL_TRANSMITTED, RayBatch
+from ..tracing.batch import LABEL_REFLECTED, LABEL_TRANSMITTED, RayBatch, polarization_basis
 from .base import SurfaceElement
 
 DEFAULT_PHASE_REFLECTION = np.pi / 2
@@ -54,6 +59,23 @@ def refract(directions, normals, eta):
     return refracted, total_internal_reflection
 
 
+def fresnel_tir(cos_i, n_in, n_out):
+    """
+    Fresnel reflection coefficients (r_s, r_p) under total internal
+    reflection (|r| = 1). The p coefficient is relative to the mirror image
+    of the incoming p vector, so that r_s = r_p at normal incidence.
+    """
+    eta = n_in / n_out
+    cos_t = 1j * np.sqrt(np.maximum(eta**2 * (1.0 - cos_i**2) - 1.0, 0.0))
+    r_s = (n_in * cos_i - n_out * cos_t) / (n_in * cos_i + n_out * cos_t)
+    r_p = (n_in * cos_t - n_out * cos_i) / (n_in * cos_t + n_out * cos_i)
+    return r_s, r_p
+
+
+def _has_power(fields) -> np.ndarray:
+    return np.einsum("ij,ij->i", fields, fields.conj()).real > 1e-24
+
+
 def reflect(directions, normals):
     """Specular reflection of ``directions`` (N, 3) on ``normals`` (N, 3)."""
     dot = np.einsum("ij,ij->i", directions, normals)
@@ -71,13 +93,26 @@ class Interface(SurfaceElement, abstract=True):
         R: float,
         T: float,
         phase_reflection: float,
+        Rs: float | None = None,
+        Rp: float | None = None,
+        Ts: float | None = None,
+        Tp: float | None = None,
     ):
+        """``Rs, Rp, Ts, Tp`` default to ``R`` and ``T`` (non-polarizing)."""
         _check_coefficients(R, T)
         self.material1 = material1
         self.material2 = material2
         self.R = float(R)
         self.T = float(T)
         self.phase_reflection = float(phase_reflection)
+        #: Power coefficients (Rs, Rp, Ts, Tp).
+        self.coefficients = tuple(
+            float(default if value is None else value)
+            for value, default in ((Rs, R), (Rp, R), (Ts, T), (Tp, T))
+        )
+        Rs, Rp, Ts, Tp = self.coefficients
+        _check_coefficients(Rs, Ts, "s: ")
+        _check_coefficients(Rp, Tp, "p: ")
         #: Set by an OpticalVolume when this interface is one of its faces.
         self.parent_volume = None
 
@@ -113,33 +148,67 @@ class Interface(SurfaceElement, abstract=True):
         medium_in = rays.medium[go]
         medium_out = np.where(from_side1[go], medium2, medium1)
         wavelengths = rays.wavelength[go]
+        n_in = media.n(medium_in, wavelengths)
+        n_out = media.n(medium_out, wavelengths)
 
         # Normals pointing back towards the incoming rays.
-        normals = np.tile(self.normal, (len(go), 1))
-        normals[directions @ self.normal > 0] *= -1
+        normals = self.surface.normals(rays.origin[go])
+        normals[np.einsum("ij,ij->i", directions, normals) > 0] *= -1
+        cos_i = -np.einsum("ij,ij->i", directions, normals)
 
-        if self.T > 0:
-            eta = media.n(medium_in, wavelengths) / media.n(medium_out, wavelengths)
-            transmitted_directions, tir = refract(directions, normals, eta)
+        # s and p unit vectors of the plane of incidence (any transverse
+        # basis at normal incidence).
+        s_hat = np.cross(directions, normals)
+        s_norm = np.linalg.norm(s_hat, axis=1)
+        normal_incidence = s_norm < 1e-12
+        s_hat[normal_incidence] = polarization_basis(directions[normal_incidence])[1]
+        s_hat /= np.where(normal_incidence, 1.0, s_norm)[:, None]
+        p_in = np.cross(s_hat, directions)
+        field = rays.polarization[go]
+        e_s = np.einsum("ij,ij->i", field, s_hat)
+        e_p = np.einsum("ij,ij->i", field, p_in)
+
+        Rs, Rp, Ts, Tp = self.coefficients
+        if Ts > 0 or Tp > 0:
+            transmitted_directions, tir = refract(directions, normals, n_in / n_out)
         else:
             tir = np.zeros(len(go), dtype=bool)
-        # On total internal reflection the transmitted power is reflected.
-        reflected_power = self.R + np.where(tir, self.T, 0.0)
+
+        # Reflection coefficients (amplitude) of the s and p components.
+        phase = np.exp(1j * self.phase_reflection)
+        r_s = np.full(len(go), np.sqrt(Rs) * phase)
+        r_p = np.full(len(go), np.sqrt(Rp) * phase)
+        if tir.any():
+            r_s[tir], r_p[tir] = fresnel_tir(cos_i[tir], n_in[tir], n_out[tir])
         children = []
 
-        reflected = reflected_power > 0
+        p_reflected = p_in - 2 * np.einsum("ij,ij->i", p_in, normals)[:, None] * normals
+        reflected_field = (r_s * e_s)[:, None] * s_hat + (r_p * e_p)[:, None] * p_reflected
+        reflected = _has_power(reflected_field)
         if reflected.any():
             child = rays.spawn(
                 go[reflected],
                 reflect(directions[reflected], normals[reflected]),
-                np.sqrt(reflected_power[reflected]) * np.exp(1j * self.phase_reflection),
+                1.0,
                 LABEL_REFLECTED,
                 medium_in[reflected],
                 rays.volume[go[reflected]],
+                # Mirror image of the incoming field: the reference that a
+                # non-polarizing coating only multiplies by r.
+                polarization=(
+                    e_s[:, None] * s_hat + e_p[:, None] * p_reflected
+                )[reflected],
             )
+            child.apply_jones(reflected_field[reflected])
             children.append(child)
 
-        transmitted = (~tir) & (self.T > 0)
+        transmitted = np.zeros(len(go), dtype=bool)
+        if Ts > 0 or Tp > 0:
+            p_out = np.cross(s_hat, transmitted_directions)
+            transmitted_field = (np.sqrt(Ts) * e_s)[:, None] * s_hat + (
+                np.sqrt(Tp) * e_p
+            )[:, None] * p_out
+            transmitted = ~tir & _has_power(transmitted_field)
         if transmitted.any():
             volume = rays.volume[go[transmitted]]
             if self.parent_volume is not None:
@@ -149,11 +218,13 @@ class Interface(SurfaceElement, abstract=True):
             child = rays.spawn(
                 go[transmitted],
                 transmitted_directions[transmitted],
-                np.sqrt(self.T),
+                1.0,
                 LABEL_TRANSMITTED,
                 medium_out[transmitted],
                 volume,
+                polarization=(e_s[:, None] * s_hat + e_p[:, None] * p_out)[transmitted],
             )
+            child.apply_jones(transmitted_field[transmitted])
             children.append(child)
 
         absorbed = np.zeros(len(rays), dtype=bool)
@@ -203,7 +274,11 @@ class OpticalInterface(Interface):
 
 
 class CircularOpticalInterface(Interface):
-    """Circular interface between two materials, with coating R and T."""
+    """
+    Circular interface between two materials, with coating R and T.
+    ``radius`` is the radius of curvature (mm, 0: flat); positive when the
+    centre of curvature is on the local +z side (convex for light going +z).
+    """
 
     def __init__(
         self,
@@ -211,6 +286,7 @@ class CircularOpticalInterface(Interface):
         position=None,
         rotation=None,
         diameter: float = 25.0,
+        radius: float = 0.0,
         material1: Material = AIR,
         material2: Material = BK7(),
         R: float = 0.0,
@@ -220,12 +296,18 @@ class CircularOpticalInterface(Interface):
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
+        self.radius = float(radius)
+        if self.radius != 0 and abs(self.radius) < self.diameter / 2:
+            raise ValueError(
+                f"|radius| ({abs(self.radius)}) must be at least half the diameter."
+            )
+        self.surface = make_surface(self.transform, self.radius)
         self.aperture = CircularAperture(self.diameter)
         self._init_interface(material1, material2, R, T, phase_reflection)
 
 
 class Mirror(Interface):
-    """Rectangular flat mirror in air (R = 1)."""
+    """Rectangular flat mirror in air, reflectance ``R`` (the rest is absorbed)."""
 
     def __init__(
         self,
@@ -234,13 +316,44 @@ class Mirror(Interface):
         rotation=None,
         width: float = 25.0,
         height: float = 25.0,
+        R: float = 1.0,
         wavefront_error=None,
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.width = float(width)
         self.height = float(height)
         self.aperture = RectangularAperture(self.width, self.height)
-        self._init_interface(AIR, AIR, 1.0, 0.0, DEFAULT_PHASE_REFLECTION)
+        self._init_interface(AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION)
+
+
+class CircularMirror(Interface):
+    """
+    Circular mirror in air, reflectance ``R``. ``radius`` is the radius of
+    curvature (mm, 0: flat). The centre of curvature is at local (0, 0, radius):
+    for light arriving along +z, radius < 0 is concave (focusing) and
+    radius > 0 convex.
+    """
+
+    def __init__(
+        self,
+        name=None,
+        position=None,
+        rotation=None,
+        diameter: float = 25.0,
+        radius: float = 0.0,
+        R: float = 1.0,
+        wavefront_error=None,
+    ):
+        super().__init__(name, position, rotation, wavefront_error)
+        self.diameter = float(diameter)
+        self.radius = float(radius)
+        if self.radius != 0 and abs(self.radius) < self.diameter / 2:
+            raise ValueError(
+                f"|radius| ({abs(self.radius)}) must be at least half the diameter."
+            )
+        self.surface = make_surface(self.transform, self.radius)
+        self.aperture = CircularAperture(self.diameter)
+        self._init_interface(AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION)
 
 
 class BeamSplitter(Interface):

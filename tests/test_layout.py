@@ -47,7 +47,7 @@ def test_add_component_uses_signature_defaults_and_unique_names():
     first = layout.add_component("Mirror")
     second = layout.add_component("Mirror")
     assert (first.name, second.name) == ("M1", "M2")
-    assert first.params == default_params("Mirror") == {"width": 25.0, "height": 25.0}
+    assert first.params == default_params("Mirror") == {"width": 25.0, "height": 25.0, "R": 1.0}
 
 
 def test_invalid_parameters_are_rejected():

@@ -1,4 +1,14 @@
-"""Infinite plane ``z = 0`` in the local frame of a :class:`Transform`."""
+"""
+Surfaces in the local frame of a :class:`Transform`.
+
+A surface passes through the local origin (its *vertex*) with normal
+``+z`` there. Every surface provides, for arrays of rays or points:
+
+* ``intersect(origins, directions)``: distance to the surface (inf: miss);
+* ``normals(points)``: unit normals (world frame), pointing towards local +z;
+* ``sag(x, y)``: local z of the surface above (x, y);
+* ``side(points)``: > 0 behind the surface (towards local +z), < 0 in front.
+"""
 
 from __future__ import annotations
 
@@ -15,8 +25,21 @@ MIN_DISTANCE = 1e-9
 
 
 class Plane:
+    """Infinite plane ``z = 0``."""
+
+    curved = False
+
     def __init__(self, transform: Transform):
         self.transform = transform
+
+    def normals(self, points) -> np.ndarray:
+        return np.broadcast_to(self.transform.normal_world, np.shape(points)).copy()
+
+    def sag(self, x, y):
+        return np.zeros(np.broadcast(x, y).shape)
+
+    def side(self, points) -> np.ndarray:
+        return self.transform.world_to_local_point(points)[..., 2]
 
     def intersect(self, origins, directions) -> np.ndarray:
         """

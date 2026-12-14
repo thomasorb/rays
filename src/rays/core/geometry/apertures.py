@@ -68,3 +68,29 @@ class AnnularAperture:
 
     def outline(self) -> np.ndarray:
         return self.outer.outline()
+
+
+class PolygonAperture:
+    """Convex polygon given by its local (x, y) vertices, in order."""
+
+    def __init__(self, vertices):
+        self.vertices = np.asarray(vertices, dtype=float)[:, :2]
+        # Orient counter-clockwise so that "inside" is left of every edge.
+        x, y = self.vertices.T
+        if np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y) < 0:
+            self.vertices = self.vertices[::-1]
+
+    def contains(self, local_points):
+        points = np.asarray(local_points)[..., :2]
+        inside = np.ones(points.shape[:-1], dtype=bool)
+        tolerance = 1e-9
+        for a, b in zip(self.vertices, np.roll(self.vertices, -1, axis=0)):
+            edge = b - a
+            relative = points - a
+            cross = edge[0] * relative[..., 1] - edge[1] * relative[..., 0]
+            inside &= cross >= -tolerance
+        return inside
+
+    def outline(self) -> np.ndarray:
+        closed = np.vstack([self.vertices, self.vertices[:1]])
+        return np.column_stack([closed, np.zeros(len(closed))])

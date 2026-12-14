@@ -5,6 +5,11 @@ from pathlib import Path
 from rays.core.components import Component, component_names, describe, registry
 
 EXPECTED = {
+    "CircularMirror",
+    "Lens",
+    "PolarizingBeamSplitterCube",
+    "SolidCornerCube",
+    "WavePlate",
     "Aperture",
     "BeamSplitter",
     "CircularBeamSplitter",

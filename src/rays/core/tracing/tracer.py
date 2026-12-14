@@ -93,7 +93,15 @@ class Tracer:
 
             nearest, distance = self.nearest_hits(active)
             self._stop_escaping_rays(active, nearest, distance)
-            active.stop(nearest < 0, "left the system")
+            leaving = (nearest < 0) & active.alive
+            active.stop(leaving, "left the system")
+            # Show where rays that leave the system go (display only: path
+            # lengths are not changed).
+            history.set_end(
+                active.node[leaving],
+                active.origin[leaving]
+                + config.ESCAPED_RAY_LENGTH * active.direction[leaving],
+            )
 
             # Move the remaining rays to their surface.
             moving = active.alive

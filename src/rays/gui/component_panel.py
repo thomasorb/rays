@@ -18,7 +18,7 @@ from .constants import AXIS_NAMES
 
 #: Parameters whose value is a length in mm.
 _LENGTH_PARAMETERS = {
-    "width", "height", "thickness", "diameter", "outer_diameter", "aperture",
+    "width", "height", "thickness", "diameter", "outer_diameter", "aperture", "size",
 }
 
 #: Explicit labels for a few common parameter names.
@@ -32,6 +32,16 @@ _LABELS = {
     "phase_reflection": "Reflection phase [rad]",
     "material1": "Material 1",
     "material2": "Material 2",
+    "radius": "Radius of curvature [mm] (0: flat)",
+    "radius1": "Front radius [mm] (0: flat)",
+    "radius2": "Back radius [mm] (0: flat)",
+    "retardance": "Retardance [waves]",
+    "design_wavelength_nm": "Design wavelength [nm]",
+    "face_R": "Face reflectance",
+    "Rs": "Rs (s reflectance)",
+    "Ts": "Ts (s transmittance)",
+    "Rp": "Rp (p reflectance)",
+    "Tp": "Tp (p transmittance)",
 }
 
 

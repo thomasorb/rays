@@ -102,34 +102,53 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 * **Lengths** (positions, sizes, OPL) are in **millimetres**.
 * **Wavelengths** and **wavefront errors (OPD maps)** are in **metres**.
   `rays.core.units` converts between the two.
-* Every surface lies in the plane `z = 0` of its local frame; its normal is
-  local `+z`. A component is placed by a `position` and a scipy `Rotation`;
+* Every surface passes through the origin of its local frame (its vertex),
+  with normal local `+z` there. A component is placed by a `position` and a scipy `Rotation`;
   layouts store rotations as extrinsic `"xyz"` Euler angles in degrees.
 * A thick plate's `position` is the centre of its front face; the back face is
   `thickness` further along the front normal, optionally tilted by
   `wedge_angle_deg` about the local y axis.
-* A corner cube's `position` is its vertex; it looks along the local `+x`
-  axis of its rotation (the direction of the incoming beam).
+* Radii of curvature (`Lens.radius1/radius2`, `CircularMirror.radius`,
+  `CircularOpticalInterface.radius`): 0 is flat; the centre of curvature is
+  at local `(0, 0, radius)`. For light travelling along local +z, a positive
+  radius is convex and a negative one concave (usual lens convention:
+  biconvex lens `radius1 > 0`, `radius2 < 0`; focusing mirror `radius < 0`).
+* A corner cube (hollow or solid) looks along the local `+x` axis of its
+  rotation (only that direction is used, not the roll about it). Its three
+  back faces are the inner faces of one corner of a cube centred on
+  `position`; the vertex is `√3/2 × mirror_size` further along the axis.
+* Polarization angles are measured from horizontal (the xz plane) towards
+  vertical (+y), in a right-handed basis (h, v, k) where k is the ray
+  direction.
 
 ## Physics model
 
 * **Rays**: a ray has an origin, a unit direction, a wavelength, a complex
-  amplitude, geometric and optical lengths, a medium and possibly a thick
-  element it is inside. `field = amplitude · exp(2iπ·OPL/λ)`. The engine
+  amplitude, a polarization (unit complex 3-vector transverse to the ray),
+  geometric and optical lengths, a medium and possibly a thick element it
+  is inside. Its electric field is
+  `E = amplitude · exp(2iπ·OPL/λ) · polarization`. The engine
   stores rays as arrays in a `RayBatch` (one array per quantity, N rays);
   `system.trace()` returns the finished rays as a list of `Ray` objects
   (created on access; `rays.batch` has the same data as arrays).
 * **Branches**: a source ray is called `root.<i>` (its sample index); each
   child appends `.R` or `.T`, e.g. `root.17.T.R.T`.
-* **Interfaces** (`rays.core.optics.interfaces`): Snell refraction and
-  specular reflection; amplitudes are multiplied by `sqrt(R)·exp(i·φ)` (φ =
-  `phase_reflection`, π/2 by default) and `sqrt(T)`. On total internal
-  reflection the power that cannot be transmitted is reflected. Materials are
-  compared by value, so separately created `BK7()` instances are the same
-  medium.
-* **Thick elements** (`rays.core.optics.volumes`): two interfaces sharing a
-  volume. A ray inside the volume whose next hit lies outside it (through a
-  side) is stopped.
+* **Interfaces** (`rays.core.optics.interfaces`): flat or spherical
+  surfaces with Snell refraction and specular reflection. A coating
+  multiplies the s and p field components (relative to the plane of
+  incidence) by `sqrt(Rs)·exp(i·φ)`, `sqrt(Rp)·exp(i·φ)` in reflection (φ =
+  `phase_reflection`, π/2 by default) and `sqrt(Ts)`, `sqrt(Tp)` in
+  transmission; most components have a non-polarizing coating
+  (`Rs = Rp = R`, `Ts = Tp = T`), which only scales the amplitude. The
+  reflected field is the mirror image `(I − 2nn)E` of the incoming one
+  times these coefficients. On total internal reflection all the power is
+  reflected, with the Fresnel phases of s and p (whatever the coating):
+  this is what changes the polarization in a solid corner cube. Materials
+  are compared by value, so separately created `BK7()` instances are the
+  same medium.
+* **Thick elements** (plates, lenses, cubes, solid corner cubes): faces
+  sharing a volume. A ray inside the volume whose next hit lies outside it
+  (through a side) is stopped.
 * **Tracer** (`rays.core.tracing.Tracer`): advances all live rays together,
   one generation per step. At each step it computes the distance from every
   ray to every surface (one numpy call per surface), moves each ray to its
@@ -144,15 +163,22 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
   when the source ray reaches `MAX_INTERACTIONS_PER_RAY` interactions, or
   when components overlap so that the ray's medium is on neither side of the
   surface it reaches. Every finished ray is returned with its
-  `termination_reason`.
+  `termination_reason`. Rays that leave the system are drawn
+  `ESCAPED_RAY_LENGTH` further (dashed), to make leaks visible; this does not
+  change their path lengths.
 * **Detector** (`rays.core.optics.detector`): records each hit as arrays
   (`samples`, `positions` in its frame, `opls`, `fields`; `hits` gives the
-  same as a list of dicts). `intensity = Σ_samples |Σ_hits E|²` (coherent within
-  a source sample), `power = Σ|E|²` (incoherent), `visibility =
-  Σ|ΣE| / ΣΣ|E|`.
+  same as a list of dicts, `field_vectors` the electric fields).
+  `intensity = Σ_samples |Σ_hits E|²` with field vectors (coherent within a
+  source sample, so that orthogonal polarizations do not interfere),
+  `power = Σ|E|²` (incoherent), `visibility = Σ|ΣE| / ΣΣ|E|`, and
+  `stokes()` the Stokes parameters in the detector's (x, y) frame.
 * **Sources**: `Source` (one ray of intensity 1) and `CircularBundleSource`
   (`n_rays` parallel rays uniformly spread over a disc, total intensity 1;
-  with a `seed`, every trace uses the same rays).
+  with a `seed`, every trace uses the same rays). Both are polarized
+  (`polarization_deg`, `ellipticity_deg`: ±45 for circular light), or
+  natural light with `polarized=False`: each ray is then emitted twice with
+  orthogonal polarizations, as two mutually incoherent samples.
 * **Wavefront errors**: `FigureError` (random piston) and
   `ZernikeFigureError` (low-order Zernike map), attached with
   `wavefront_error=`. The OPD at the hit point is added to the ray's OPL;
@@ -162,17 +188,34 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 
 | Component | Parameters (besides `name`, `position`, `rotation`) |
 | --- | --- |
-| `Mirror` | `width`, `height` |
+| `Mirror` | `width`, `height`, `R` |
+| `CircularMirror` | `diameter`, `radius` (curvature), `R` |
 | `BeamSplitter` (thin) | `width`, `height`, `R`, `T` |
 | `CircularBeamSplitter` (thin) | `diameter`, `R`, `T` |
 | `OpticalInterface` | `width`, `height`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
-| `CircularOpticalInterface` | `diameter`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
+| `CircularOpticalInterface` | `diameter`, `radius` (curvature), `material1`, `material2`, `R`, `T`, `phase_reflection` |
 | `PlateBeamSplitter` | `thickness`, `width`, `height`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
 | `CircularPlateBeamSplitter` | `thickness`, `diameter`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
 | `Window`, `Compensator` | `thickness`, `width`, `height`, `material`, `front_R`, `front_T`, `back_R`, `back_T` |
-| `CornerCube` | `aperture` |
+| `Lens` (spherical singlet) | `radius1`, `radius2`, `thickness` (centre), `diameter`, `material`, `front_R`, `back_R` |
+| `WavePlate` (thin linear retarder) | `diameter`, `retardance` (waves), `fast_axis_deg`, `design_wavelength_nm`, `R` |
+| `PolarizingBeamSplitterCube` | `size`, `material`, `Rs`, `Ts`, `Rp`, `Tp`, `face_R` |
+| `CornerCube` (hollow) | `aperture`, `R` |
+| `SolidCornerCube` (glass, TIR) | `aperture`, `material`, `front_R` |
 | `Aperture` (stop) | `diameter` (hole), `outer_diameter` |
 | `Detector` | `width`, `height` |
+
+Notes on the optical parts:
+
+* `Lens`: `position` is the front vertex, the axis is local +z;
+  `lens.focal_length(wavelength)` gives the thick-lens focal length.
+* `WavePlate`: infinitely thin; the slow-axis component is delayed by
+  `retardance` waves at the design wavelength (scaled as 1/λ).
+* `PolarizingBeamSplitterCube`: centred on `position`; light entering
+  through the local -z face has its p part transmitted along +z and its s
+  part reflected towards +x.
+* `SolidCornerCube`: same placement as the hollow `CornerCube`, so one can
+  be swapped for the other in a layout.
 
 This table is just the constructor signatures: `rays.core.describe(cls)`
 returns the same information, and the editor builds its panels from it.
@@ -272,6 +315,7 @@ config.update(MIN_RELATIVE_INTENSITY=1e-4)
 | `MAX_INTERACTIONS_PER_RAY` | 1000 | Interactions traced per source ray (all descendants) |
 | `GEOMETRY_EPSILON` | 1e-6 mm | Step off a surface after an interaction; inside-volume tolerance |
 | `MIN_RELATIVE_INTENSITY` | 1e-3 | Rays fainter than this fraction of their source ray are stopped |
+| `ESCAPED_RAY_LENGTH` | 100 mm | How far rays leaving the system are drawn (display only) |
 | `RAY_ALPHA` (display) | 0.1 | Ray opacity |
 | `RAY_COLORMAP` (display) | `"plasma"` | Colormap of the relative intensity |
 

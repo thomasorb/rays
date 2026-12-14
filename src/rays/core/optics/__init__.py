@@ -15,11 +15,14 @@ from .figure_error import FigureError
 from .interfaces import (
     BeamSplitter,
     CircularBeamSplitter,
+    CircularMirror,
     CircularOpticalInterface,
     Interface,
     Mirror,
     OpticalInterface,
 )
+from .lens import Lens
+from .prisms import PolarizingBeamSplitterCube, SolidCornerCube
 from .sources import CircularBundleSource, Source
 from .volumes import (
     CircularPlateBeamSplitter,
@@ -29,6 +32,7 @@ from .volumes import (
     Window,
 )
 from .wavefront_error import WavefrontError
+from .waveplate import WavePlate
 from .zernike_figure_error import ZernikeFigureError
 
 __all__ = [
@@ -36,6 +40,7 @@ __all__ = [
     "BeamSplitter",
     "CircularBeamSplitter",
     "CircularBundleSource",
+    "CircularMirror",
     "CircularOpticalInterface",
     "CircularPlateBeamSplitter",
     "Compensator",
@@ -43,13 +48,17 @@ __all__ = [
     "Detector",
     "FigureError",
     "Interface",
+    "Lens",
     "Mirror",
     "OpticalElement",
     "OpticalInterface",
     "OpticalVolume",
     "PlateBeamSplitter",
+    "PolarizingBeamSplitterCube",
+    "SolidCornerCube",
     "Source",
     "SurfaceElement",
+    "WavePlate",
     "WavefrontError",
     "Window",
     "ZernikeFigureError",
