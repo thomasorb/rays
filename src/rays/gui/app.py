@@ -33,6 +33,7 @@ except ModuleNotFoundError as exc:
 from ..core import logger
 from ..core.components import component_names
 from ..core.config import config
+from .. import viz3d
 from ..core.layout import Layout, SourceSpec
 from ..presets import PRESETS, classic_michelson
 from ..viz.style import style
@@ -98,6 +99,12 @@ class OpticalEditorApp(ComponentPanelMixin):
             "last_view",
             "xz",
         )
+        if self.current_view not in VIEW_MAP:
+            self.current_view = "xz"
+        #: Last 2D view, restored when leaving the 3D view.
+        self.view_2d = self.current_view
+        #: Embedded 3D view, created on first use (needs pyvista).
+        self.view_3d = None
         self.current_rays = None
         self.selected_index: int | None = None
         self.panel_mode = "component"
@@ -159,7 +166,7 @@ class OpticalEditorApp(ComponentPanelMixin):
         self._build_menu()
         
         for index, label in enumerate(
-            ["XY", "XZ", "YZ", "Move", "Trace"]
+            ["XY", "XZ", "YZ", "3D", "Move", "Trace"]
         ):
             command = {
                 "Move": self._show_move_panel,
@@ -167,13 +174,18 @@ class OpticalEditorApp(ComponentPanelMixin):
                 "XY": lambda: self._set_view("xy"),
                 "XZ": lambda: self._set_view("xz"),
                 "YZ": lambda: self._set_view("yz"),
+                "3D": lambda: self._set_view("3d"),
             }[label]
 
-            ttk.Button(
+            button = ttk.Button(
                 self.toolbar,
                 text=label,
                 command=command,
-            ).grid(
+            )
+            if label == "3D" and not viz3d.available():
+                # pyvista is optional: without it the 3D view is unavailable.
+                button.state(["disabled"])
+            button.grid(
                 row=0,
                 column=index,
                 padx=4,
@@ -1488,9 +1500,43 @@ class OpticalEditorApp(ComponentPanelMixin):
         self,
         view: str,
     ):
+        if view == "3d":
+            self._show_view_3d()
+            return
+        if self.current_view == "3d":
+            self.view_3d.grid_remove()
+            self.canvas.get_tk_widget().grid()
         self.current_view = view
+        self.view_2d = view
         self._render_scene(
             preserve_limits=False
+        )
+
+    def _show_view_3d(
+        self,
+    ):
+        """Show the read-only 3D view (pyvista) in place of the 2D plot."""
+        if not viz3d.available():
+            self._log("The 3D view needs pyvista (pip install pyvista).")
+            return
+        if self.view_3d is None:
+            from ..viz3d.tkview import View3D
+
+            self.view_3d = View3D(self.geometry_frame)
+            self.view_3d.grid(row=0, column=0, sticky="nsew")
+        else:
+            self.view_3d.grid()
+        self.canvas.get_tk_widget().grid_remove()
+        self.current_view = "3d"
+        self._render_scene()
+
+    def _update_view_3d(
+        self,
+    ):
+        self.view_3d.set_scene(
+            self.system,
+            rays=self.current_rays,
+            source=self.model.source,
         )
 
     def _clear_rays(
@@ -1721,6 +1767,10 @@ class OpticalEditorApp(ComponentPanelMixin):
         self,
         preserve_limits: bool = True,
     ):
+        if self.current_view == "3d":
+            self._update_view_3d()
+            return
+
         current_limits = None
 
         if preserve_limits and self.axes.has_data():
@@ -2428,8 +2478,10 @@ class OpticalEditorApp(ComponentPanelMixin):
 
             set_setting(
                 "last_view",
-                self.current_view,
+                self.view_2d,
             )
+            if self.view_3d is not None:
+                self.view_3d.close()
 
             #
             # Save window geometry

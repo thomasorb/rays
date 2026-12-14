@@ -17,7 +17,8 @@ in this list:
 | --- | --- | --- |
 | `rays.core` | Physics: geometry, materials, components, tracing, layouts | numpy, scipy |
 | `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
-| `rays.gui` | Tkinter editor | `rays.core`, `rays.viz`, ttkbootstrap |
+| `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista |
+| `rays.gui` | Tkinter editor | `rays.core`, `rays.viz`, ttkbootstrap (`rays.viz3d` if pyvista is installed) |
 
 `rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
 
@@ -25,6 +26,7 @@ in this list:
 
 ```bash
 pip install -e ".[gui,test]"     # from the repository root
+pip install -e ".[3d]"           # optional: 3D view (pyvista)
 rays                             # or: python -m rays
 ```
 
@@ -332,6 +334,10 @@ reads that file.
 * **Canvas**: click a component to select it, drag to move it,
   shift-drag to rotate it about the axis normal to the view; drag the empty
   background to pan, scroll to zoom; drag the source star to move it.
+* **3D view** (button 3D, needs pyvista; disabled without it): read-only
+  view of the components and the traced rays. Drag to rotate, right-drag,
+  middle-drag or shift-drag to pan, scroll to zoom, double-click or `r` to
+  reset. Outside the editor: `rays.viz3d.show(system, rays)`.
 * **Component panel**: generated from the component's parameters.
 * **Trace panel**: source settings (single ray or bundle, random seed; leave
   the seed empty for new rays at each trace) and the Trace button. The debug

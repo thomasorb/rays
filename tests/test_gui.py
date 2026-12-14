@@ -68,3 +68,38 @@ def test_material_edit_from_the_panel(app):
     app.component_vars["material.n"].set(1.6)
     app._apply_component_changes()
     assert app.model.components[index].params["material"] == {"name": "Custom", "n": 1.6}
+
+
+def test_3d_view_shows_components_and_rays(app):
+    pytest.importorskip("pyvista")
+    app._trace_rays()
+    app._set_view("3d")
+    assert app.current_view == "3d"
+    app.root.update()
+    assert app.view_3d.plotter.renderer.actors
+    app.view_3d.rotate(30, 10)
+    app.view_3d.pan(5, 5)
+    app.view_3d.zoom(1.2)
+    app.root.update()
+    app._set_view("yz")
+    assert app.current_view == "yz" and app.view_2d == "yz"
+
+
+def test_3d_button_is_disabled_without_pyvista(monkeypatch, tmp_path):
+    from rays import viz3d
+    from rays.gui import settings
+    from rays.gui.app import OpticalEditorApp
+
+    monkeypatch.setattr(settings, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(settings, "CONFIG_FILE", tmp_path / "editor.json")
+    monkeypatch.setattr(viz3d, "available", lambda: False)
+    root = tb.Window()
+    root.withdraw()
+    try:
+        editor = OpticalEditorApp(root=root)
+        (button,) = [w for w in editor.toolbar.winfo_children() if w.cget("text") == "3D"]
+        assert button.instate(["disabled"])
+        editor._set_view("3d")
+        assert editor.current_view != "3d"
+    finally:
+        root.destroy()
