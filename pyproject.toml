@@ -15,7 +15,7 @@ gui = ["ttkbootstrap"]
 test = ["pytest"]
 
 [project.scripts]
-rays-editor = "rays.gui:launch_optical_editor"
+rays = "rays.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

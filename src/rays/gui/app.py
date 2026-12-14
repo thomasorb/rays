@@ -58,12 +58,25 @@ from .utils import (
 
 
 class OpticalEditorApp(ComponentPanelMixin):
+    @property
+    def current_file(self) -> str | None:
+        return self._current_file
+
+    @current_file.setter
+    def current_file(self, path):
+        """Remember the file being edited and show its name in the title bar."""
+        self._current_file = None if path is None else str(path)
+        name = Path(path).name if path else "new layout"
+        self.root.title(f"rays: {name}")
+
     def __init__(
         self,
         root: tk.Tk,
         model: Layout | None = None,
+        path: str | None = None,
     ):
-
+        """``path``: file ``model`` was loaded from (None for a new layout)."""
+        self.root = root
         logger.set_logger(self._log)
         
         if TK_IMPORT_ERROR is not None:
@@ -78,9 +91,7 @@ class OpticalEditorApp(ComponentPanelMixin):
             else classic_michelson()
         )
 
-        self.current_file: str | None = get_setting(
-            "last_architecture"
-        )
+        self.current_file = path
         
         self.current_view = "xz"
         self.current_view = get_setting(
@@ -105,12 +116,8 @@ class OpticalEditorApp(ComponentPanelMixin):
         self.move_detector_1_var = tk.StringVar()
         self.move_detector_2_var = tk.StringVar()
 
-        self.root.title(
-            "Optical System Editor"
-        )
-        self.root.geometry(
-            "1400x850"
-        )
+        if not get_setting("window_geometry"):
+            self.root.geometry("1400x850")
 
         self.config_vars = {}
 
@@ -2435,67 +2442,56 @@ class OpticalEditorApp(ComponentPanelMixin):
         self.root.destroy()
 
 def launch_optical_editor(
-    model=None,
+    model: Layout | None = None,
+    path=None,
+    view: str | None = None,
+    trace: bool = False,
 ):
+    """
+    Open the editor.
 
-    #
-    # Load previous design
-    #
+    * ``model`` given: edit it (``path`` is the file it comes from, if any).
+    * ``path`` only: load that file.
+    * neither: reopen the last edited file, or start from the classic
+      Michelson preset.
 
-    if model is None:
-
-        last_file = get_setting(
-            "last_architecture"
-        )
-
-        if last_file:
-
-            path = Path(
-                last_file
-            )
-
-            if path.exists():
-
-                try:
-
-                    model = Layout.load_json(path)
-
-                except Exception:
-
-                    pass
-
+    ``view`` ("xy", "xz" or "yz") overrides the last view; ``trace`` traces
+    the rays as soon as the window is open.
+    """
     if TK_IMPORT_ERROR is not None:
         raise RuntimeError(
             "tkinter and ttkbootstrap are required to use the optical editor."
         ) from TK_IMPORT_ERROR
 
+    if model is None and path is not None:
+        model = Layout.load_json(path)
+    if model is None:
+        last_file = get_setting("last_architecture")
+        if last_file and Path(last_file).exists():
+            try:
+                model = Layout.load_json(last_file)
+                path = last_file
+            except Exception:
+                pass
+    if path is not None:
+        path = str(Path(path).resolve())
+        set_setting("last_architecture", path)
+        set_last_directory(Path(path).parent)
+
     apply_stored_settings()
 
-    root = tb.Window(
-        themename=THEME_NAME
-    )
-
-    geometry = get_setting(
-        "window_geometry"
-    )
-
+    root = tb.Window(themename=THEME_NAME)
+    geometry = get_setting("window_geometry")
     if geometry:
-
         try:
-
-            root.geometry(
-                geometry
-            )
-
+            root.geometry(geometry)
         except Exception:
-
             pass
-
     configure_theme()
 
-    OpticalEditorApp(
-        root=root,
-        model=model,
-    )
-
+    app = OpticalEditorApp(root=root, model=model, path=path)
+    if view is not None:
+        app._set_view(view)
+    if trace:
+        root.after(200, app._trace_rays)
     root.mainloop()

@@ -25,11 +25,27 @@ in this list:
 
 ```bash
 pip install -e ".[gui,test]"     # from the repository root
-rays-editor                      # or: python -m rays.gui
+rays                             # or: python -m rays
 ```
 
-Without installing: `python run.py` starts the editor, and the tests run with
-`python -m pytest` (the test configuration adds `src/` to the path).
+Without installing: `python run.py` takes the same arguments as `rays`, and
+the tests run with `python -m pytest` (the test configuration adds `src/` to
+the path).
+
+### Command line
+
+```bash
+rays                          # editor on the last edited file
+rays design.json              # editor on design.json (remembered for next time)
+rays -p corner-cube           # start from a preset (classic, corner-cube)
+rays -n                       # start from the default layout
+rays design.json -v xy -t     # open in the xy view and trace at once
+rays design.json -r 1000 -s 3 # bundle of 1000 rays, seed 3 (not saved unless you save)
+rays design.json -w 1550      # wavelength in nm
+rays design.json --report     # no window: trace and print the detector results
+```
+
+`--debug` prints the tracer's debug messages, `rays -h` lists everything.
 
 ## Quick start
 

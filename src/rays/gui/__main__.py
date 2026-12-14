@@ -1,3 +1,5 @@
-from . import launch_optical_editor
+import sys
 
-launch_optical_editor()
+from ..cli import main
+
+sys.exit(main())

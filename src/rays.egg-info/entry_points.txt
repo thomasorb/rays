@@ -1,0 +1,2 @@
+[console_scripts]
+rays = rays.cli:main
