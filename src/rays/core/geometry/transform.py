@@ -26,29 +26,41 @@ class Transform:
         elif not isinstance(rotation, Rotation):
             raise TypeError("rotation must be a scipy.spatial.transform.Rotation")
         self.rotation = rotation
-        self._inverse = rotation.inv()
+
+    @property
+    def rotation(self) -> Rotation:
+        return self._rotation
+
+    @rotation.setter
+    def rotation(self, rotation: Rotation):
+        # scipy's Rotation.apply costs ~10 µs per call; a cached 3x3 matrix
+        # product is ~10x cheaper and works on (3,) and (N, 3) arrays alike.
+        self._rotation = rotation
+        self.matrix = rotation.as_matrix()
+        self.inverse_matrix = self.matrix.T.copy()
+        self.normal_world = self.matrix[:, 2].copy()
 
     # ------------------------------------------------------------------
     # Points
     # ------------------------------------------------------------------
 
     def local_to_world_point(self, point) -> np.ndarray:
-        return self.rotation.apply(np.asarray(point)) + self.position
+        return np.asarray(point) @ self.inverse_matrix + self.position
 
     def world_to_local_point(self, point) -> np.ndarray:
-        return self._inverse.apply(np.asarray(point) - self.position)
+        return (np.asarray(point) - self.position) @ self.matrix
 
     # ------------------------------------------------------------------
     # Vectors (no translation)
     # ------------------------------------------------------------------
 
     def local_to_world_vector(self, vector) -> np.ndarray:
-        return self.rotation.apply(vector)
+        return np.asarray(vector) @ self.inverse_matrix
 
     def world_to_local_vector(self, vector) -> np.ndarray:
-        return self._inverse.apply(vector)
+        return np.asarray(vector) @ self.matrix
 
     @property
     def normal(self) -> np.ndarray:
         """Local ``+z`` axis expressed in the world frame (a new array)."""
-        return self.rotation.apply(_Z_AXIS)
+        return self.normal_world.copy()
