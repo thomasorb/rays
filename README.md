@@ -335,7 +335,8 @@ reads that file.
   shift-drag to rotate it about the axis normal to the view; drag the empty
   background to pan, scroll to zoom; drag the source star to move it.
 * **3D view** (button 3D, needs pyvista; disabled without it): read-only
-  view of the components and the traced rays. Drag to rotate, right-drag,
+  view of the components and the traced rays. Click a component to select
+  it (outlined in orange, opened in the panel). Drag to rotate, right-drag,
   middle-drag or shift-drag to pan, scroll to zoom, double-click or `r` to
   reset. Outside the editor: `rays.viz3d.show(system, rays)`.
 * **Component panel**: generated from the component's parameters.

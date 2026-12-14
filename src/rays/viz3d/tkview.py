@@ -4,6 +4,7 @@ Tk widget showing a 3D scene, rendered off screen by pyvista.
 The VTK wheels have no Tk render window, so the scene is rendered off
 screen and shown as an image; the mouse moves the camera:
 
+* left click: pick a component (``on_pick`` callback);
 * left drag: rotate (orbit around the focal point);
 * right drag, middle drag or shift + left drag: pan;
 * wheel: zoom;
@@ -19,20 +20,33 @@ import tkinter as tk
 import numpy as np
 import pyvista as pv
 from PIL import Image, ImageTk
+from vtkmodules.vtkRenderingCore import vtkCellPicker
 
-from .scene import build_scene
+from .scene import build_scene, component_of_actor
 
 #: Degrees of rotation per pixel of mouse drag.
 ROTATION_SPEED = 0.4
 #: Zoom factor per wheel step.
 ZOOM_STEP = 1.15
+#: A press and release closer than this (pixels) is a click, not a drag.
+CLICK_TOLERANCE = 3
+#: Picking tolerance, as a fraction of the window diagonal (thin edges).
+PICK_TOLERANCE = 0.005
 
 
 class View3D(tk.Frame):
-    """Frame holding an interactive (rotate, pan, zoom) 3D view."""
+    """
+    Frame holding an interactive (rotate, pan, zoom) 3D view.
 
-    def __init__(self, master, background="white", **kwargs):
+    ``on_pick(name)`` is called with the name of the component clicked
+    (``None`` if the click hit no component).
+    """
+
+    def __init__(self, master, background="white", on_pick=None, **kwargs):
         super().__init__(master, **kwargs)
+        self.on_pick = on_pick
+        self._picker = vtkCellPicker()
+        self._picker.SetTolerance(PICK_TOLERANCE)
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
         self.canvas = tk.Canvas(self, highlightthickness=0, background=background, takefocus=1)
@@ -66,13 +80,16 @@ class View3D(tk.Frame):
     # Scene
     # ------------------------------------------------------------------
 
-    def set_scene(self, system, rays=None, source=None, keep_camera=True):
-        """Show ``system`` (and ``rays``); keeps the camera unless it is the first scene."""
+    def set_scene(self, system, rays=None, source=None, selected=None, keep_camera=True):
+        """
+        Show ``system`` (and ``rays``), with the component named
+        ``selected`` outlined; keeps the camera unless it is the first scene.
+        """
         camera = self.plotter.camera_position if (keep_camera and self._has_scene) else None
         self.plotter.clear_actors()
         for title in list(self.plotter.scalar_bars.keys()):
             self.plotter.remove_scalar_bar(title)
-        build_scene(self.plotter, system, rays=rays, source=source)
+        build_scene(self.plotter, system, rays=rays, source=source, selected=selected)
         if not self._has_scene:
             self.plotter.add_axes()
         if camera is None:
@@ -127,9 +144,23 @@ class View3D(tk.Frame):
     def _start(self, event, mode):
         self.canvas.focus_set()
         self._drag = (mode, event.x, event.y)
+        self._press = (mode, event.x, event.y)
 
     def _stop(self, event):
-        self._drag = None
+        press, self._press, self._drag = getattr(self, "_press", None), None, None
+        if press is None or press[0] != "rotate":
+            return
+        if abs(event.x - press[1]) + abs(event.y - press[2]) <= CLICK_TOLERANCE:
+            name = self.pick(event.x, event.y)
+            if self.on_pick is not None:
+                self.on_pick(name)
+
+    def pick(self, x, y) -> str | None:
+        """Name of the component under the canvas pixel (x, y), or None."""
+        # VTK counts pixels from the bottom of the window.
+        if not self._picker.Pick(x, self._size[1] - 1 - y, 0, self.plotter.renderer):
+            return None
+        return component_of_actor(self.plotter, self._picker.GetActor())
 
     def _on_drag(self, event):
         if self._drag is None:

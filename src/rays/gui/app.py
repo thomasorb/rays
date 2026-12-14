@@ -14,7 +14,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import asdict
 from pathlib import Path
 
-import matplotlib.cm as cm
 import numpy as np
 from matplotlib.figure import Figure
 
@@ -32,12 +31,10 @@ except ModuleNotFoundError as exc:
 
 from ..core import logger
 from ..core.components import component_names
-from ..core.config import config
 from .. import viz3d
 from ..core.layout import Layout, SourceSpec
 from ..presets import PRESETS, classic_michelson
-from ..viz.style import style
-from ..viz.views import VIEW_MAP, plot_component, plot_rays, ray_norm
+from ..viz.views import VIEW_MAP, plot_component, plot_rays
 from .component_panel import ComponentPanelMixin
 from .constants import AXIS_INDEX, AXIS_NAMES
 from .picking import _element_projection, _projected_points, _projection_distance
@@ -271,39 +268,13 @@ class OpticalEditorApp(ComponentPanelMixin):
         
         self.figure.subplots_adjust(
             left=0.08,
-            right=0.88,
+            right=0.97,
             bottom=0.08,
             top=0.92,
         )
 
         self.axes = self.figure.add_subplot(
             111
-        )
-
-        self._ray_norm = ray_norm()
-
-        self._ray_cmap = getattr(
-            cm,
-            style.RAY_COLORMAP,
-        )
-
-        self._ray_mappable = cm.ScalarMappable(
-            norm=self._ray_norm,
-            cmap=self._ray_cmap,
-        )
-
-        self._ray_mappable.set_array([])
-
-        self._ray_colorbar = (
-            self.figure.colorbar(
-                self._ray_mappable,
-                ax=self.axes,
-                pad=0.02,
-            )
-        )
-
-        self._ray_colorbar.set_label(
-            "Relative intensity"
         )
 
         self.canvas = FigureCanvasTkAgg(
@@ -1522,7 +1493,7 @@ class OpticalEditorApp(ComponentPanelMixin):
         if self.view_3d is None:
             from ..viz3d.tkview import View3D
 
-            self.view_3d = View3D(self.geometry_frame)
+            self.view_3d = View3D(self.geometry_frame, on_pick=self._on_pick_3d)
             self.view_3d.grid(row=0, column=0, sticky="nsew")
         else:
             self.view_3d.grid()
@@ -1537,7 +1508,27 @@ class OpticalEditorApp(ComponentPanelMixin):
             self.system,
             rays=self.current_rays,
             source=self.model.source,
+            selected=self._selected_name(),
         )
+
+    def _selected_name(
+        self,
+    ) -> str | None:
+        if self.selected_index is None or self.selected_index >= len(self.model.components):
+            return None
+        return self.model.components[self.selected_index].name
+
+    def _on_pick_3d(
+        self,
+        name: str | None,
+    ):
+        """Select the component clicked in the 3D view (None: clicked beside)."""
+        names = [spec.name for spec in self.model.components]
+        if name not in names:
+            return
+        self.selected_index = names.index(name)
+        self._show_component_panel()
+        self._render_scene()
 
     def _clear_rays(
         self,
@@ -1856,33 +1847,6 @@ class OpticalEditorApp(ComponentPanelMixin):
             self._autoscale(
                 projected_limits
             )
-
-        #
-        # Update colorbar
-        #
-
-        self._ray_norm.vmin = (
-            config.MIN_RELATIVE_INTENSITY
-        )
-
-        self._ray_norm.vmax = 1.0
-
-        self._ray_cmap = getattr(
-            cm,
-            style.RAY_COLORMAP,
-        )
-
-        self._ray_mappable.set_norm(
-            self._ray_norm
-        )
-
-        self._ray_mappable.set_cmap(
-            self._ray_cmap
-        )
-
-        self._ray_colorbar.update_normal(
-            self._ray_mappable
-        )
 
         self.canvas.draw_idle()
 

@@ -81,6 +81,18 @@ def test_3d_view_shows_components_and_rays(app):
     app.view_3d.pan(5, 5)
     app.view_3d.zoom(1.2)
     app.root.update()
+    # Click on the beam splitter: it gets selected in the panel.
+    view = app.view_3d
+    view._render()
+    renderer = view.plotter.renderer
+    renderer.SetWorldPoint(*app.system.component_by_name("BS").position, 1.0)
+    renderer.WorldToDisplay()
+    x, y, _ = renderer.GetDisplayPoint()
+    assert view.pick(int(x), view._size[1] - 1 - int(y)) == "BS"
+    app._on_pick_3d("BS")
+    assert app._selected_name() == "BS"
+    app._on_pick_3d(None)
+    assert app._selected_name() == "BS"
     app._set_view("yz")
     assert app.current_view == "yz" and app.view_2d == "yz"
 

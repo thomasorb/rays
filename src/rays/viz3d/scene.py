@@ -23,6 +23,11 @@ from ..viz.style import component_color, style
 
 #: Rings used to mesh a curved surface (a flat one needs a single fan).
 CURVED_RINGS = 12
+#: Colour and width of the edges of the selected component.
+SELECTED_COLOR = "#ff6600"
+SELECTED_LINE_WIDTH = 5
+#: Actor names are "<component name>#<n>"; see :func:`component_of_actor`.
+_ACTOR_SEPARATOR = "#"
 #: Opacity of the glass of thick elements and of thin surfaces.
 GLASS_OPACITY = 0.25
 SURFACE_OPACITY = 0.6
@@ -181,28 +186,48 @@ def rays_mesh(rays) -> pv.PolyData | None:
 # ======================================================================
 
 
-def build_scene(plotter, system, rays=None, source=None, labels=True):
+def component_of_actor(plotter, actor) -> str | None:
+    """Name of the component an actor of :func:`build_scene` belongs to."""
+    for name, candidate in plotter.renderer.actors.items():
+        if candidate is actor and _ACTOR_SEPARATOR in name:
+            return name.rsplit(_ACTOR_SEPARATOR, 1)[0]
+    return None
+
+
+def build_scene(plotter, system, rays=None, source=None, labels=True, selected=None):
     """
     Add every component of ``system``, the source (any object with
     ``position`` and ``direction``, e.g. a ``SourceSpec``) and ``rays`` to
-    a ``pyvista.Plotter``. Returns the plotter.
+    a ``pyvista.Plotter``. The component named ``selected`` is outlined.
+    Only the components can be picked (see :func:`component_of_actor`).
+    Returns the plotter.
     """
     label_points, label_names = [], []
     for component in system.components:
         color = mcolors.to_hex(component_color(type(component).__name__))
         meshes = component_meshes(component)
         is_volume = isinstance(component, OpticalVolume)
-        for mesh in meshes["surfaces"]:
+        count = iter(range(1_000_000))
+
+        def add(mesh, **options):
             plotter.add_mesh(
+                mesh, name=f"{component.name}{_ACTOR_SEPARATOR}{next(count)}", **options
+            )
+
+        for mesh in meshes["surfaces"]:
+            add(
                 mesh, color=color, smooth_shading=True,
                 opacity=GLASS_OPACITY if is_volume else SURFACE_OPACITY,
             )
         for mesh in meshes["glass"]:
-            plotter.add_mesh(mesh, color=color, opacity=GLASS_OPACITY, smooth_shading=True)
+            add(mesh, color=color, opacity=GLASS_OPACITY, smooth_shading=True)
         if meshes["edges"] is not None:
-            plotter.add_mesh(meshes["edges"], color=color, line_width=2)
+            if selected is not None and component.name == selected:
+                add(meshes["edges"], color=SELECTED_COLOR, line_width=SELECTED_LINE_WIDTH)
+            else:
+                add(meshes["edges"], color=color, line_width=2)
         if meshes["aperture"] is not None:
-            plotter.add_mesh(meshes["aperture"], color="cyan", line_width=1)
+            add(meshes["aperture"], color="cyan", line_width=1)
         if component.name:
             label_points.append(np.asarray(component.position, dtype=float))
             label_names.append(component.name)
@@ -211,9 +236,10 @@ def build_scene(plotter, system, rays=None, source=None, labels=True):
         position = np.asarray(source.position, dtype=float)
         direction = np.asarray(source.direction, dtype=float)
         direction = direction / (np.linalg.norm(direction) or 1.0)
-        plotter.add_mesh(pv.Sphere(radius=1.0, center=position), color="gold")
+        plotter.add_mesh(pv.Sphere(radius=1.0, center=position), color="gold", pickable=False)
         plotter.add_mesh(
-            pv.Arrow(start=position, direction=direction, scale=10.0), color="goldenrod"
+            pv.Arrow(start=position, direction=direction, scale=10.0), color="goldenrod",
+            pickable=False,
         )
         label_points.append(position)
         label_names.append("SRC")
@@ -229,17 +255,16 @@ def build_scene(plotter, system, rays=None, source=None, labels=True):
             # Thin 2D lines are faint at the 2D opacity: keep them visible.
             opacity=max(style.RAY_ALPHA, 0.35),
             line_width=1.5,
-            scalar_bar_args={
-                "title": "Relative intensity", "vertical": True,
-                "position_x": 0.8, "title_font_size": 14, "label_font_size": 12,
-            },
+            show_scalar_bar=False,
+            pickable=False,
         )
 
     if labels and label_points:
-        plotter.add_point_labels(
+        actor = plotter.add_point_labels(
             np.array(label_points), label_names, font_size=11, point_size=1,
             shape=None, show_points=False, always_visible=True,
         )
+        actor.SetPickable(False)
     return plotter
 
 
