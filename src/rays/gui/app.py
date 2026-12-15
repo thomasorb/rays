@@ -21,7 +21,7 @@ def application() -> QApplication:
         app = QApplication(sys.argv[:1])
         app.setApplicationName("rays")
     app.setStyle("Fusion")
-    app.setStyleSheet(theme.STYLESHEET)
+    app.setStyleSheet(theme.current().stylesheet())
     return app
 
 

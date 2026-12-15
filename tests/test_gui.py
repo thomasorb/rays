@@ -141,3 +141,15 @@ def test_3d_button_is_disabled_without_pyvista(monkeypatch, tmp_path):
         assert editor.current_view != "3d"
     finally:
         editor.close()
+
+
+def test_theme_switch_is_saved(window):
+    from rays.gui import settings, theme
+
+    window._set_theme("light")
+    assert window.theme is theme.LIGHT
+    assert settings.get_setting(theme.SETTING_KEY) == "light"
+    assert theme.current() is theme.LIGHT
+    window._set_view("xy")
+    window._set_theme("dark")
+    assert window.theme is theme.DARK

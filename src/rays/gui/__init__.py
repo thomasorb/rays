@@ -1,6 +1,6 @@
 """
 Editor of optical layouts (command ``rays``, or ``python -m rays``), in
-PyQt6 with a dark theme.
+PyQt6 with a dark or light theme (View > Theme).
 
 The editor is a thin front end: layouts are :class:`rays.core.layout.Layout`
 objects and all physics is done by :mod:`rays.core`. The 3D view needs

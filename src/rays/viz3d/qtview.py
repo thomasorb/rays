@@ -44,6 +44,13 @@ class QtView3D(QtInteractor):
 
     # ------------------------------------------------------------------
 
+    def set_colors(self, background=None, label_color=None, color_of=None):
+        """Change the colours; they apply from the next :meth:`set_scene`."""
+        if background is not None:
+            self.set_background(background)
+        self.label_color = label_color
+        self.color_of = color_of
+
     def set_scene(self, system, rays=None, source=None, selected=None, keep_camera=True):
         """
         Show ``system`` (and ``rays``), with the component named

@@ -22,6 +22,7 @@ from PyQt6 import sip
 from PyQt6.QtCore import QByteArray, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QKeySequence
 from PyQt6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QDockWidget,
@@ -101,6 +102,8 @@ class EditorWindow(QMainWindow):
         self.drag_state: dict | None = None
         # Choices of the move panel, kept between panel rebuilds.
         self.move_choices = {"component": "", "axis": "x", "detector_1": "", "detector_2": ""}
+        #: Colours of the window, the plots and the 3D view (View > Theme).
+        self.theme = theme.current()
 
         self._build_ui()
         logger.set_logger(self._log)
@@ -130,7 +133,7 @@ class EditorWindow(QMainWindow):
 
         # Views: the 2D plot, and the 3D view once it is first shown.
         self.view_stack = QStackedWidget()
-        with matplotlib.rc_context(theme.MPL_RC):
+        with matplotlib.rc_context(self.theme.mpl_rc()):
             self.figure = Figure(figsize=(8, 6), dpi=100)
             self.figure.subplots_adjust(left=0.08, right=0.97, bottom=0.08, top=0.93)
             self.axes = self.figure.add_subplot(111)
@@ -169,6 +172,7 @@ class EditorWindow(QMainWindow):
         self.resizeDocks([dock], [140], Qt.Orientation.Vertical)
         self.log_dock = dock
         self.view_menu.addAction(dock.toggleViewAction())
+        self._build_theme_menu()
 
         self.statusBar().showMessage("Ready")
 
@@ -200,6 +204,42 @@ class EditorWindow(QMainWindow):
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
         self.view_menu = menu.addMenu("&View")
+
+    def _build_theme_menu(self):
+        menu = self.view_menu.addMenu("&Theme")
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.theme_actions = {}
+        for name in theme.THEMES:
+            action = QAction(name.capitalize(), self)
+            action.setCheckable(True)
+            action.setChecked(name == self.theme.name)
+            action.triggered.connect(lambda _checked=False, n=name: self._set_theme(n))
+            group.addAction(action)
+            menu.addAction(action)
+            self.theme_actions[name] = action
+
+    def _set_theme(self, name: str):
+        """Switch to the dark or light theme and remember the choice."""
+        self.theme = theme.THEMES[name]
+        self.theme_actions[name].setChecked(True)
+        try:
+            theme.save(self.theme)
+        except Exception as exc:
+            self._log(f"Warning: theme not saved ({exc}).")
+        application = QApplication.instance()
+        if application is not None:
+            application.setStyleSheet(self.theme.stylesheet())
+        self.figure.set_facecolor(self.theme.window)
+        if self.view_3d is not None:
+            self.view_3d.set_colors(
+                background=self.theme.background_3d,
+                label_color=self.theme.text,
+                color_of=self.theme.component_color,
+            )
+        # The 3D scene is rebuilt with the new colours whenever it is shown.
+        self._render_scene()
+        self._log(f"{name.capitalize()} theme.")
 
     def _build_toolbar(self):
         toolbar = self.addToolBar("Main")
@@ -700,7 +740,7 @@ class EditorWindow(QMainWindow):
         window = QDialog(self)
         window.setWindowTitle(f"Move scan - {component_name}")
         window.resize(900, 500)
-        with matplotlib.rc_context(theme.MPL_RC):
+        with matplotlib.rc_context(self.theme.mpl_rc()):
             figure = Figure(figsize=(8, 4), dpi=100)
             ax = figure.add_subplot(111)
             ax.plot(positions, detector_1, label=detector_1_name)
@@ -926,9 +966,9 @@ class EditorWindow(QMainWindow):
 
             self.view_3d = QtView3D(
                 self.view_stack,
-                background=theme.BACKGROUND_3D,
-                label_color=theme.TEXT,
-                color_of=theme.component_color_dark,
+                background=self.theme.background_3d,
+                label_color=self.theme.text,
+                color_of=self.theme.component_color,
                 on_pick=self._on_pick_3d,
             )
             self.view_stack.addWidget(self.view_3d)
@@ -961,7 +1001,7 @@ class EditorWindow(QMainWindow):
                 keep_camera=not reset_camera,
             )
             return
-        with matplotlib.rc_context(theme.MPL_RC):
+        with matplotlib.rc_context(self.theme.mpl_rc()):
             self._draw_2d(preserve_limits)
         self.canvas.draw_idle()
 
@@ -971,12 +1011,18 @@ class EditorWindow(QMainWindow):
         if preserve_limits and self.axes.has_data():
             current_limits = (self.axes.get_xlim(), self.axes.get_ylim())
         self.axes.clear()
+        # clear() keeps the colours of the axes: apply the theme's.
+        colors = self.theme
+        self.axes.set_facecolor(colors.plot)
+        for spine in self.axes.spines.values():
+            spine.set_edgecolor(colors.grid)
+        self.axes.tick_params(colors=colors.text_muted, labelcolor=colors.text_muted)
         selected = self._selected_name()
         projected_limits = []
         for component in self.system.components:
             color = (
-                theme.ACCENT if component.name == selected
-                else theme.component_color_dark(type(component).__name__)
+                self.theme.accent if component.name == selected
+                else self.theme.component_color(type(component).__name__)
             )
             plot_component(component, view=view, ax=self.axes, color=color)
             projected_limits.extend(_projected_points(component, view))

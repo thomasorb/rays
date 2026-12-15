@@ -1,40 +1,79 @@
-# rays
+<p align="center">
+  <img src="art/banner.svg.png" alt="rays" width="100%">
+</p>
 
-Coherent, non-sequential 3D ray tracer for planar optics, built to model
-Michelson-type interferometers: plate beam splitters, compensators, flat
-mirrors, corner cubes, apertures and detectors. There are no curved surfaces
-or lenses yet.
+**rays** is a coherent, non-sequential 3D ray tracer built to design
+Michelson-type interferometers, with an interactive editor to draw the
+instrument, trace it and look at it in 2D and 3D.
 
-Every ray carries a complex amplitude and an optical path length (OPL). At
-each interface it splits into a reflected and a transmitted child, so all the
-paths through the instrument are followed. Detectors add the fields of rays
-coming from the same source sample, which produces the interference.
+Every ray carries a complex amplitude, a polarization and an optical path
+length. At each interface it splits into a reflected and a transmitted
+child, so every path through the instrument is followed, and detectors add
+the fields of the rays coming from the same source sample: the interference
+comes out of the tracing. Plate beam splitters and compensators, flat and
+curved mirrors, hollow and solid corner cubes, lenses, wave plates,
+polarizing beam-splitter cubes, apertures and detectors are available, and
+new components appear in the editor without any GUI code.
 
-The code is split in three layers that only depend on the layers above them
-in this list:
+## The editor
 
-| Package | Role | Depends on |
-| --- | --- | --- |
-| `rays.core` | Physics: geometry, materials, components, tracing, layouts | numpy, scipy |
-| `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
-| `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista, pyvistaqt |
-| `rays.gui` | Editor (PyQt6, dark theme) | `rays.core`, `rays.viz`, PyQt6 (`rays.viz3d` if installed) |
-
-`rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
-
-## Installation and launch
+![The rays editor](art/gui_screenshot.png)
 
 ```bash
-pip install -e ".[gui,test]"     # from the repository root
-pip install -e ".[3d]"           # optional: 3D view (pyvista, pyvistaqt)
-rays                             # or: python -m rays
+rays                    # reopens the last layout
+rays design.json        # or opens a layout file
 ```
 
-Without installing: `python run.py` takes the same arguments as `rays`, and
-the tests run with `python -m pytest` (the test configuration adds `src/` to
-the path).
+The window has three areas:
 
-### Command line
+* **The view, on the left.** The toolbar switches between the three
+  projections **XY**, **XZ** and **YZ** and the **3D** view.
+  * In 2D, click a component to select it, drag it to move it (positions
+    snap to the millimetre) and shift-drag to rotate it about the axis
+    normal to the view. Drag the gold star to move the source. Drag the
+    empty background to pan, scroll to zoom.
+  * In 3D (read only), drag to orbit, shift-drag or middle-drag to pan,
+    scroll or right-drag to zoom, press `r` to reset the camera. A click on
+    a component selects it and outlines it in orange.
+  * Rays are coloured by their intensity relative to their source ray;
+    dashed rays left the system, which shows leaks at a glance.
+* **The panel, on the right.**
+  * **Edit**: choose a component type and press **Add**, or select a
+    component to edit its name, position, rotation and parameters (the
+    form is generated from the component's constructor; materials come with
+    their index). Press Return or **Apply** to rebuild the system;
+    invalid values are refused and the previous ones restored. **Remove
+    selected** deletes it.
+  * **Trace** (toolbar): the source (single ray or bundle, position,
+    direction, wavelength, bundle radius and number of rays, random seed,
+    polarization) and the **Trace** button.
+  * **Move** (toolbar): moves a component along an axis between two
+    positions and plots the intensity of two detectors, e.g. the
+    interferogram of a mirror scan.
+  * **Config**: tracing settings (intensity threshold, depth limits...) and
+    display settings (ray opacity and colour map), saved for next time.
+* **The log, at the bottom**: detector intensities and powers after each
+  trace, how the rays ended (detector, left the system, threshold...),
+  errors. It can be hidden from the **View** menu.
+
+The **File** menu creates a new layout (empty or from a preset), opens and
+saves layouts as JSON (usual shortcuts). The **View** menu also chooses the
+**Dark** or **Light** theme. The last layout, view, theme, window size and
+settings are remembered in `~/.config/rays/editor.json`.
+
+## Installation
+
+```bash
+pip install -e ".[gui,3d]"       # from the repository root: editor and 3D view
+pip install -e ".[test]"         # tests
+```
+
+The editor needs PyQt6; the 3D view needs pyvista and pyvistaqt (the 3D
+button is disabled without them). The physics (`rays.core`) only needs
+numpy and scipy. Without installing, `python run.py` takes the same
+arguments as `rays`.
+
+## Command line
 
 ```bash
 rays                          # editor on the last edited file
@@ -49,7 +88,23 @@ rays design.json --report     # no window: trace and print the detector results
 
 `--debug` prints the tracer's debug messages, `rays -h` lists everything.
 
-## Quick start
+## Code layout
+
+The code is split in layers that only depend on the layers above them in
+this list:
+
+| Package | Role | Depends on |
+| --- | --- | --- |
+| `rays.core` | Physics: geometry, materials, components, tracing, layouts | numpy, scipy |
+| `rays.viz` | Matplotlib drawings | `rays.core`, matplotlib |
+| `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista, pyvistaqt |
+| `rays.gui` | Editor (PyQt6, dark or light theme) | `rays.core`, `rays.viz`, PyQt6 (`rays.viz3d` if installed) |
+
+`rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
+
+## Using rays from Python
+
+Everything the editor does is available from scripts and notebooks:
 
 ```python
 from scipy.spatial.transform import Rotation as R
@@ -326,31 +381,6 @@ config.update(MIN_RELATIVE_INTENSITY=1e-4)
 The editor saves these values (and its window state) in
 `~/.config/rays/editor.json` and loads them at start-up; the core never
 reads that file.
-
-## Editor
-
-PyQt6 window with a dark theme: views on the left, the editing panel and
-the Config tab on the right, the log in a bottom dock (View menu).
-
-* **File**: new, new from preset, open, save, save as (usual shortcuts).
-  The last layout is reopened at start-up.
-* **2D views** (XY, XZ, YZ): click a component to select it (highlighted),
-  drag to move it, shift-drag to rotate it about the axis normal to the
-  view; drag the empty background to pan, scroll to zoom; drag the source
-  star to move it.
-* **3D view** (button 3D, needs pyvista and pyvistaqt; disabled without
-  them): read-only native VTK view of the components and the traced rays.
-  Click a component to select it (outlined in orange, opened in the
-  panel); left drag rotates, shift or middle drag pans, wheel or right
-  drag zooms, `r` resets. Outside the editor:
-  `rays.viz3d.show(system, rays)`.
-* **Component panel**: generated from the component's parameters.
-* **Trace panel**: source settings (single ray or bundle, random seed; leave
-  the seed empty for new rays at each trace) and the Trace button. The debug
-  console reports detector intensities and how rays ended.
-* **Move scan**: moves one component along an axis and plots two detector
-  intensities.
-* **Config tab**: tracing and display settings.
 
 ## Tests
 

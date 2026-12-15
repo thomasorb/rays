@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QLineEdit
 
+#: Height of the input fields, so that a long panel scrolls instead of
+#: squeezing them.
+FIELD_HEIGHT = 28
+
 
 class TextField:
     """Line edit holding a float, an int or a string (``kind``)."""
@@ -17,6 +21,7 @@ class TextField:
     def __init__(self, value, kind: str = "float", on_return=None):
         self.kind = kind
         self.widget = QLineEdit()
+        self.widget.setMinimumHeight(FIELD_HEIGHT)
         self.set(value)
         if on_return is not None:
             self.widget.returnPressed.connect(on_return)
@@ -38,6 +43,7 @@ class ChoiceField:
 
     def __init__(self, value, values, on_change=None):
         self.widget = QComboBox()
+        self.widget.setMinimumHeight(FIELD_HEIGHT)
         self.widget.addItems([str(v) for v in values])
         self.set(value)
         if on_change is not None:
