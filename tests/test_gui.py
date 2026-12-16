@@ -226,3 +226,25 @@ def test_several_sources_in_the_editor(window):
     window.source_index = 1
     window._remove_source()
     assert len(window.model.sources) == 1
+
+
+def test_move_settings_are_kept_between_panels_and_sessions(window):
+    from rays.gui.window import EditorWindow
+
+    window._show_move_panel()
+    window.move_vars["minimum"].set(-0.25)
+    window.move_vars["maximum"].set(0.75)
+    window.move_vars["points"].set(301)
+    window._show_trace_panel()
+    window._show_move_panel()
+    assert window.move_vars["minimum"].get() == -0.25
+    assert window.move_vars["points"].get() == 301
+    window._show_component_panel()
+    # A new editor (new session) gets them back from the settings.
+    other = EditorWindow()
+    try:
+        other._show_move_panel()
+        assert other.move_vars["maximum"].get() == 0.75
+        assert other.move_vars["points"].get() == 301
+    finally:
+        other.close()

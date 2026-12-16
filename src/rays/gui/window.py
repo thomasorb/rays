@@ -136,7 +136,16 @@ class EditorWindow(QMainWindow):
         self.config_vars: dict = {}
         self.drag_state: dict | None = None
         # Choices of the move panel, kept between panel rebuilds.
-        self.move_choices = {"component": "", "axis": "x", "detector_1": "", "detector_2": ""}
+        # Restored from the last session (setting "move_scan").
+        self.move_choices = {
+            "component": "", "axis": "x", "detector_1": "", "detector_2": "",
+            "minimum": None, "maximum": None, "points": 21,
+        }
+        stored = get_setting("move_scan", {})
+        if isinstance(stored, dict):
+            self.move_choices.update(
+                {k: v for k, v in stored.items() if k in self.move_choices}
+            )
         #: Colours of the window, the plots and the 3D view (View > Theme).
         self.theme = theme.current()
 
@@ -380,6 +389,9 @@ class EditorWindow(QMainWindow):
 
     def _clear_panel(self):
         """New empty form in the scrolled panel."""
+        if self.move_vars:  # leaving the move panel: keep its values
+            self._store_move_settings()
+            self.move_vars = {}
         body = QWidget()
         self.panel_form = QFormLayout(body)
         self.panel_form.setFieldGrowthPolicy(
@@ -437,6 +449,8 @@ class EditorWindow(QMainWindow):
             self._apply_component_changes()
         elif self.panel_mode == "trace":
             self._apply_trace_settings()
+        elif self.panel_mode == "move":
+            self._store_move_settings()
 
     # ==================================================================
     # Component panel
@@ -808,15 +822,36 @@ class EditorWindow(QMainWindow):
                     callback=lambda k=key: self._remember_move_choice(k),
                 )
 
-        spec = self._find_component_by_name(choices["component"])
-        center = spec.position[AXIS_INDEX[choices["axis"]]] if spec is not None else 0.0
-        self.move_vars["minimum"] = self._add_entry("Min position [mm]", float(center) - 1.0)
-        self.move_vars["maximum"] = self._add_entry("Max position [mm]", float(center) + 1.0)
-        self.move_vars["points"] = self._add_entry("Number of points", 21, "int")
+        minimum, maximum = choices["minimum"], choices["maximum"]
+        if minimum is None or maximum is None:
+            spec = self._find_component_by_name(choices["component"])
+            center = spec.position[AXIS_INDEX[choices["axis"]]] if spec is not None else 0.0
+            minimum, maximum = float(center) - 1.0, float(center) + 1.0
+        self.move_vars["minimum"] = self._add_entry("Min position [mm]", float(minimum))
+        self.move_vars["maximum"] = self._add_entry("Max position [mm]", float(maximum))
+        self.move_vars["points"] = self._add_entry("Number of points", int(choices["points"]), "int")
         self._add_buttons(("Run move scan", self._run_move_scan))
+
+    def _store_move_settings(self):
+        """Copy the move panel values into ``move_choices`` and save them
+        (setting "move_scan"), so that they come back next time."""
+        for key in ("component", "axis", "detector_1", "detector_2"):
+            if key in self.move_vars:
+                self.move_choices[key] = self.move_vars[key].get()
+        for key, kind in (("minimum", float), ("maximum", float), ("points", int)):
+            try:
+                self.move_choices[key] = kind(self.move_vars[key].get())
+            except (KeyError, ValueError):
+                pass  # keep the last valid value
+        try:
+            set_setting("move_scan", dict(self.move_choices))
+        except Exception as exc:
+            self._log(f"Warning: move settings not saved ({exc}).")
 
     def _remember_move_choice(self, key: str):
         self.move_choices[key] = self.move_vars[key].get()
+        if key.startswith("detector"):
+            self._store_move_settings()
 
     def _refresh_move_ranges(self):
         if self.panel_mode != "move":
@@ -826,9 +861,16 @@ class EditorWindow(QMainWindow):
         spec = self._find_component_by_name(self.move_choices["component"])
         if spec is None:
             return
+        # New component or axis: same range width, centred on its position.
+        try:
+            half = abs(float(self.move_vars["maximum"].get())
+                       - float(self.move_vars["minimum"].get())) / 2
+        except ValueError:
+            half = 1.0
         center = float(spec.position[AXIS_INDEX[self.move_choices["axis"]]])
-        self.move_vars["minimum"].set(center - 1.0)
-        self.move_vars["maximum"].set(center + 1.0)
+        self.move_vars["minimum"].set(round(center - half, 9))
+        self.move_vars["maximum"].set(round(center + half, 9))
+        self._store_move_settings()
 
     def _run_move_scan(self):
         component = self._find_component_by_name(self.move_vars["component"].get())
@@ -862,6 +904,7 @@ class EditorWindow(QMainWindow):
             )
             return
 
+        self._store_move_settings()
         positions = np.linspace(minimum, maximum, points)
         original_position = list(component.position)
         had_rays = self.current_rays is not None
@@ -1423,6 +1466,8 @@ class EditorWindow(QMainWindow):
 
     def closeEvent(self, event):
         errors.set_console(None)
+        if self.move_vars:
+            self._store_move_settings()
         try:
             set_setting("last_view", self.view_2d)
             set_setting(
