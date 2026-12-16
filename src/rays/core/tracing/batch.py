@@ -192,6 +192,7 @@ class RayBatch:
     ``initial_intensity`` of the source ray; ``opl`` and ``length`` (optical
     and geometric path lengths); ``generation`` (number of splits);
     ``sample`` (source-sample index: rays of one sample are coherent);
+    ``source`` (index of the emitting source, when a system has several);
     ``medium`` and ``volume`` ids (see :class:`TraceContext`); ``node``,
     ``parent`` and ``label`` (see :class:`TraceHistory`); ``reason``, the
     termination reason (None while the ray is alive).
@@ -200,7 +201,7 @@ class RayBatch:
     ARRAYS = (
         "origin", "direction", "wavelength", "amplitude", "polarization",
         "initial_intensity",
-        "opl", "length", "generation", "sample", "medium", "volume",
+        "opl", "length", "generation", "sample", "source", "medium", "volume",
         "node", "parent", "label", "reason",
     )
 
@@ -229,6 +230,7 @@ class RayBatch:
         self.length = np.zeros(n)
         self.generation = np.zeros(n, dtype=int)
         self.sample = np.arange(n) if sample is None else np.asarray(sample, dtype=int)
+        self.source = np.zeros(n, dtype=int)
         self.medium = np.zeros(n, dtype=int)  # air
         self.volume = np.full(n, -1)
         self.node = np.full(n, -1)

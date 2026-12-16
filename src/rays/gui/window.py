@@ -66,6 +66,7 @@ from .utils import (
     _snap_drag_coordinate,
 )
 from ..presets import PRESETS, classic_michelson
+from ..viz.style import source_color
 from ..viz.views import VIEW_MAP, plot_component, plot_rays
 from . import errors, theme
 from .fields import BoolField, ChoiceField, ColorField, PathField, TextField
@@ -126,6 +127,8 @@ class EditorWindow(QMainWindow):
 
         self.current_rays = None
         self.selected_index: int | None = None
+        #: Source shown in the trace panel (index in ``model.sources``).
+        self.source_index = 0
         self.panel_mode = "component"
         self.component_vars: dict = {}
         self.trace_vars: dict = {}
@@ -556,8 +559,15 @@ class EditorWindow(QMainWindow):
         self._clear_panel()
         self.trace_vars = {}
         self.remove_button.setEnabled(False)
-        source = self.model.source
+        self.source_index = min(self.source_index, len(self.model.sources) - 1)
+        source = self._source()
 
+        names = [self.model.source_name(i) for i in range(len(self.model.sources))]
+        self.trace_vars["source"] = self._add_combobox(
+            "Source", names[self.source_index], names, callback=self._select_source,
+        )
+        self._add_buttons(("Add source", self._add_source), ("Remove source", self._remove_source))
+        self.trace_vars["name"] = self._add_entry("Name", source.name, "str")
         self.trace_vars["kind"] = self._add_combobox("Source type", source.kind, ["single", "bundle"])
         self._add_subtitle("Position [mm]")
         for axis, value in zip(AXIS_NAMES, source.position):
@@ -624,10 +634,62 @@ class EditorWindow(QMainWindow):
         )
         self._add_note(spectrum_summary(source))
 
+    def _source(self) -> SourceSpec:
+        """Source edited in the trace panel."""
+        return self.model.sources[self.source_index]
+
+    def _select_source(self):
+        """Show another source in the trace panel (current one applied first)."""
+        name = self.trace_vars["source"].get()
+        if not self._apply_trace_settings():
+            return
+        names = [self.model.source_name(i) for i in range(len(self.model.sources))]
+        if name in names:
+            self.source_index = names.index(name)
+        self._show_trace_panel()
+        self._render_scene()
+
+    def _add_source(self):
+        """New source: a copy of the current one, shifted, with its own colour."""
+        if not self._apply_trace_settings():
+            return
+        spec = SourceSpec.from_dict(asdict(self._source()))
+        spec.name = ""
+        spec.color = ""
+        spec.position = [spec.position[0], spec.position[1] + 5.0, spec.position[2]]
+        self.model.sources.append(spec)
+        self.source_index = len(self.model.sources) - 1
+        self._clear_rays()
+        self._rebuild_system()
+        self._show_trace_panel()
+        self._render_scene()
+        self._log(f"Added source {self.model.source_name(self.source_index)}.")
+
+    def _remove_source(self):
+        if len(self.model.sources) < 2:
+            self._error("Error", "A layout needs at least one source.")
+            return
+        name = self.model.source_name(self.source_index)
+        del self.model.sources[self.source_index]
+        self.source_index = max(0, self.source_index - 1)
+        self._clear_rays()
+        self._rebuild_system()
+        self._show_trace_panel()
+        self._render_scene()
+        self._log(f"Removed source {name}.")
+
     def _apply_trace_settings(self) -> bool:
-        old_state = asdict(self.model.source)
+        old_state = asdict(self._source())
         try:
-            source = self.model.source
+            source = self._source()
+            name = self.trace_vars["name"].get().strip()
+            others = {
+                self.model.source_name(i) for i in range(len(self.model.sources))
+                if i != self.source_index
+            }
+            if name and name in others:
+                raise ValueError(f"Another source is named {name!r}.")
+            source.name = name
             source.kind = self.trace_vars["kind"].get()
             source.position = [
                 float(self.trace_vars[f"position_{axis}"].get()) for axis in AXIS_NAMES
@@ -647,7 +709,7 @@ class EditorWindow(QMainWindow):
             self._clear_rays()
             self._rebuild_system()
         except Exception as exc:
-            self.model.source = SourceSpec(**old_state)
+            self.model.sources[self.source_index] = SourceSpec(**old_state)
             self._rebuild_system()
             self._show_trace_panel()
             self._fail("Invalid trace settings", f"Invalid trace settings: {exc}", exc)
@@ -670,7 +732,7 @@ class EditorWindow(QMainWindow):
         """Update the trace panel without rebuilding it (source dragged)."""
         if not self.trace_vars:
             return
-        source = self.model.source
+        source = self._source()
         self.trace_vars["kind"].set(source.kind)
         for axis, value in zip(AXIS_NAMES, source.position):
             self.trace_vars[f"position_{axis}"].set(round(float(value), 6))
@@ -687,8 +749,9 @@ class EditorWindow(QMainWindow):
             self._rebuild_system()
             return self.system.trace()
 
-        if self.model.source.spectrum != "mono":
-            self._log(spectrum_summary(self.model.source))
+        for index, spec in enumerate(self.model.sources):
+            if spec.spectrum != "mono":
+                self._log(f"{self.model.source_name(index)}: {spectrum_summary(spec)}")
         rays = self._run_logged(action, success_message="Ray tracing completed.")
         if rays is None:
             return
@@ -985,6 +1048,7 @@ class EditorWindow(QMainWindow):
         self.model = model
         self.current_file = path
         self.selected_index = None
+        self.source_index = 0
         self.move_choices.update(component="", detector_1="", detector_2="")
         self._clear_rays()
         self._rebuild_system()
@@ -1100,7 +1164,10 @@ class EditorWindow(QMainWindow):
             self.view_3d.set_scene(
                 self.system,
                 rays=self.current_rays,
-                source=self.model.source,
+                source=self.model.sources,
+                source_labels=[
+                    self.model.source_name(i) for i in range(len(self.model.sources))
+                ],
                 selected=self._selected_name(),
                 keep_camera=not reset_camera,
             )
@@ -1131,24 +1198,32 @@ class EditorWindow(QMainWindow):
             plot_component(component, view=view, ax=self.axes, color=color)
             projected_limits.extend(_projected_points(component, view))
 
-        source_xy = _project_point(self.model.source.position, view)
-        direction_xy = _project_vector(self.model.source.direction, view)
-        projected_limits.append(source_xy)
-        source_color = self.model.source.color or None
-        self.axes.plot(
-            [source_xy[0]], [source_xy[1]], marker="*", color=source_color or "gold",
-            markersize=14, zorder=40,
-        )
-        self.axes.annotate(
-            "SRC", xy=source_xy, xytext=(6, 6), textcoords="offset points", fontsize=8
-        )
-        self.axes.arrow(
-            source_xy[0], source_xy[1], direction_xy[0] * 10.0, direction_xy[1] * 10.0,
-            width=0.15, color=source_color or "goldenrod", length_includes_head=True, zorder=30,
-        )
+        colors = [source_color(spec, i) for i, spec in enumerate(self.model.sources)]
+        for index, spec in enumerate(self.model.sources):
+            source_xy = _project_point(spec.position, view)
+            direction_xy = _project_vector(spec.direction, view)
+            projected_limits.append(source_xy)
+            self.axes.plot(
+                [source_xy[0]], [source_xy[1]], marker="*", color=colors[index] or "gold",
+                markersize=14, zorder=40,
+            )
+            self.axes.annotate(
+                self.model.source_name(index), xy=source_xy, xytext=(6, 6),
+                textcoords="offset points", fontsize=8,
+            )
+            self.axes.arrow(
+                source_xy[0], source_xy[1], direction_xy[0] * 10.0, direction_xy[1] * 10.0,
+                width=0.15, color=colors[index] or "goldenrod", length_includes_head=True,
+                zorder=30,
+            )
         if self.current_rays is not None:
-            for path in plot_rays(self.current_rays, view=view, ax=self.axes, color=source_color):
-                projected_limits.extend(path)
+            groups = {}
+            for ray in self.current_rays:
+                groups.setdefault(ray.source_index, []).append(ray)
+            for index, group in groups.items():
+                color = colors[index] if index < len(colors) else None
+                for path in plot_rays(group, view=view, ax=self.axes, color=color):
+                    projected_limits.extend(path)
 
         self.axes.grid(True)
         self.axes.set_aspect("equal", adjustable="datalim")
@@ -1189,13 +1264,17 @@ class EditorWindow(QMainWindow):
         if event.xdata is None or event.ydata is None:
             return
 
-        if self._pick_source(event.xdata, event.ydata):
+        picked_source = self._pick_source(event.xdata, event.ydata)
+        if picked_source is not None:
             self.selected_index = None
+            if self.panel_mode == "trace" and picked_source != self.source_index:
+                self._apply_trace_settings()
+            self.source_index = picked_source
             self._show_trace_panel()
             self.drag_state = {
                 "mode": "move_source",
                 "start_xy": (event.xdata, event.ydata),
-                "start_position": list(self.model.source.position),
+                "start_position": list(self._source().position),
             }
             return
 
@@ -1245,7 +1324,7 @@ class EditorWindow(QMainWindow):
             position = list(state["start_position"])
             position[i] = _snap_drag_coordinate(position[i] + dx)
             position[j] = _snap_drag_coordinate(position[j] + dy)
-            self.model.source.position = position
+            self._source().position = position
             self._clear_rays()
             self._rebuild_system()
             if self.panel_mode == "trace":
@@ -1308,9 +1387,15 @@ class EditorWindow(QMainWindow):
         y_min, y_max = self.axes.get_ylim()
         return max(1.5, 0.02 * max(x_max - x_min, y_max - y_min))
 
-    def _pick_source(self, x: float, y: float) -> bool:
-        source_xy = _project_point(self.model.source.position, self.current_view)
-        return np.linalg.norm(np.array([x, y]) - source_xy) <= self._pick_tolerance()
+    def _pick_source(self, x: float, y: float) -> int | None:
+        """Index of the source under (x, y), or None."""
+        best, best_distance = None, self._pick_tolerance()
+        for index, spec in enumerate(self.model.sources):
+            source_xy = _project_point(spec.position, self.current_view)
+            distance = np.linalg.norm(np.array([x, y]) - source_xy)
+            if distance <= best_distance:
+                best, best_distance = index, distance
+        return best
 
     def _pick_component(self, x: float, y: float) -> int | None:
         tolerance = self._pick_tolerance()

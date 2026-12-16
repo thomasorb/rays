@@ -19,7 +19,7 @@ from ..core.config import config
 from ..core.geometry.apertures import AnnularAperture
 from ..core.optics.volumes import OpticalVolume
 from ..core.tracing import Ray
-from ..viz.style import component_color, style
+from ..viz.style import component_color, source_color, style
 from ..viz.views import ray_colors
 
 #: Rings used to mesh a curved surface (a flat one needs a single fan).
@@ -187,6 +187,35 @@ def rays_mesh(rays) -> pv.PolyData | None:
 # ======================================================================
 
 
+def _add_rays(plotter, rays, color=None):
+    """Rays coloured by intensity (colour map) or in one ``color`` faded
+    with the intensity."""
+    mesh = rays_mesh(rays)
+    if mesh is None:
+        return
+    if color is not None:
+        rgba = ray_colors(mesh.cell_data["relative_intensity"], color)
+        rgba[:, 3] = np.maximum(rgba[:, 3], 0.35)
+        mesh.cell_data["rgba"] = (rgba * 255).astype(np.uint8)
+        plotter.add_mesh(
+            mesh, scalars="rgba", rgba=True, line_width=1.5, show_scalar_bar=False,
+            pickable=False,
+        )
+        return
+    plotter.add_mesh(
+        mesh,
+        scalars="relative_intensity",
+        cmap=style.RAY_COLORMAP,
+        log_scale=True,
+        clim=[config.MIN_RELATIVE_INTENSITY, 1.0],
+        # Thin 2D lines are faint at the 2D opacity: keep them visible.
+        opacity=max(style.RAY_ALPHA, 0.35),
+        line_width=1.5,
+        show_scalar_bar=False,
+        pickable=False,
+    )
+
+
 def component_of_actor(plotter, actor) -> str | None:
     """Name of the component an actor of :func:`build_scene` belongs to."""
     for name, candidate in plotter.renderer.actors.items():
@@ -197,11 +226,12 @@ def component_of_actor(plotter, actor) -> str | None:
 
 def build_scene(
     plotter, system, rays=None, source=None, labels=True, selected=None,
-    color_of=component_color, label_color=None,
+    color_of=component_color, label_color=None, source_labels=None,
 ):
     """
     Add every component of ``system``, the source (any object with
-    ``position`` and ``direction``, e.g. a ``SourceSpec``) and ``rays`` to
+    ``position`` and ``direction``, e.g. a ``SourceSpec``, or a list of them,
+    named by ``source_labels``) and ``rays`` to
     a ``pyvista.Plotter``. The component named ``selected`` is outlined.
     Only the components can be picked (see :func:`component_of_actor`).
     ``color_of(type_name)`` gives the colour of a component type and
@@ -238,45 +268,35 @@ def build_scene(
             label_points.append(np.asarray(component.position, dtype=float))
             label_names.append(component.name)
 
-    if source is not None:
-        position = np.asarray(source.position, dtype=float)
-        direction = np.asarray(source.direction, dtype=float)
+    if source is None:
+        sources = []
+    else:
+        sources = list(source) if isinstance(source, (list, tuple)) else [source]
+    colors = [source_color(spec, index) for index, spec in enumerate(sources)]
+    for index, spec in enumerate(sources):
+        position = np.asarray(spec.position, dtype=float)
+        direction = np.asarray(spec.direction, dtype=float)
         direction = direction / (np.linalg.norm(direction) or 1.0)
-        source_color = getattr(source, "color", "") or None
         plotter.add_mesh(
-            pv.Sphere(radius=1.0, center=position), color=source_color or "gold", pickable=False
+            pv.Sphere(radius=1.0, center=position), color=colors[index] or "gold",
+            pickable=False,
         )
         plotter.add_mesh(
             pv.Arrow(start=position, direction=direction, scale=10.0),
-            color=source_color or "goldenrod", pickable=False,
+            color=colors[index] or "goldenrod", pickable=False,
         )
         label_points.append(position)
-        label_names.append("SRC")
+        if source_labels is not None:
+            label_names.append(source_labels[index])
+        else:
+            label_names.append("SRC" if index == 0 else f"SRC{index + 1}")
 
-    mesh = rays_mesh(rays)
-    ray_color = getattr(source, "color", "") or None if source is not None else None
-    if mesh is not None and ray_color is not None:
-        # One colour (the source's), faded with the intensity.
-        rgba = ray_colors(mesh.cell_data["relative_intensity"], ray_color)
-        rgba[:, 3] = np.maximum(rgba[:, 3], 0.35)
-        mesh.cell_data["rgba"] = (rgba * 255).astype(np.uint8)
-        plotter.add_mesh(
-            mesh, scalars="rgba", rgba=True, line_width=1.5, show_scalar_bar=False,
-            pickable=False,
-        )
-    elif mesh is not None:
-        plotter.add_mesh(
-            mesh,
-            scalars="relative_intensity",
-            cmap=style.RAY_COLORMAP,
-            log_scale=True,
-            clim=[config.MIN_RELATIVE_INTENSITY, 1.0],
-            # Thin 2D lines are faint at the 2D opacity: keep them visible.
-            opacity=max(style.RAY_ALPHA, 0.35),
-            line_width=1.5,
-            show_scalar_bar=False,
-            pickable=False,
-        )
+    rays = [rays] if isinstance(rays, Ray) else list(rays or ())
+    groups = {}
+    for ray in rays:
+        groups.setdefault(getattr(ray, "source_index", 0), []).append(ray)
+    for index, group in groups.items():
+        _add_rays(plotter, group, colors[index] if index < len(colors) else None)
 
     if labels and label_points:
         actor = plotter.add_point_labels(

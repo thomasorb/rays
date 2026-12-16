@@ -208,3 +208,21 @@ def test_broadband_source_and_colour_in_trace_panel(window):
     window.trace_vars["spectrum"].widget.setCurrentText("mono")
     QApplication.processEvents()
     assert "wavelength" in window.trace_vars
+
+
+def test_several_sources_in_the_editor(window):
+    window._show_trace_panel()
+    window._add_source()
+    assert len(window.model.sources) == 2 and window.source_index == 1
+    window.trace_vars["name"].set("sun")
+    window._trace_rays()
+    assert window.model.sources[1].name == "sun"
+    assert {ray.source_index for ray in window.current_rays} == {0, 1}
+    for view in ("xy", "3d", "xz"):
+        window._set_view(view)
+    # Switch to the first source, then remove the second.
+    window.trace_vars["source"].widget.setCurrentText("SRC")
+    assert window.source_index == 0
+    window.source_index = 1
+    window._remove_source()
+    assert len(window.model.sources) == 1

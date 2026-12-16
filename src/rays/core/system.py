@@ -1,5 +1,9 @@
 """
-Optical system: a source, components and detectors, traced together.
+Optical system: sources, components and detectors, traced together.
+
+Several sources are mutually incoherent: the detectors add them in
+intensity. Each traced ray knows its source (``RayBatch.source``,
+``Ray.source_index``).
 
 Typical use::
 
@@ -26,7 +30,7 @@ class OpticalSystem:
         self.detectors = []
         #: Components as added by the user (plates, corner cubes, ...).
         self.components = []
-        self.source = None
+        self.sources = []
         self.last_rays = ()
 
     # ------------------------------------------------------------------
@@ -34,7 +38,45 @@ class OpticalSystem:
     # ------------------------------------------------------------------
 
     def set_source(self, source):
-        self.source = source
+        """Make ``source`` the only source."""
+        self.sources = [] if source is None else [source]
+
+    def add_source(self, source):
+        self.sources.append(source)
+
+    @property
+    def source(self):
+        """First source (None without source)."""
+        return self.sources[0] if self.sources else None
+
+    @source.setter
+    def source(self, source):
+        self.set_source(source)
+
+    def emit(self) -> RayBatch:
+        """Rays of every source, as one batch with distinct (incoherent) samples."""
+        batches, offset = [], 0
+        for index, source in enumerate(self.sources):
+            emitted = source.emit()
+            if isinstance(emitted, Ray):
+                emitted = [emitted]
+            if not isinstance(emitted, RayBatch):
+                emitted = RayBatch.from_rays(emitted)
+            emitted.sample = emitted.sample + offset
+            emitted.source = np.full(len(emitted), index)
+            if len(emitted):
+                offset = int(emitted.sample.max()) + 1
+            batches.append(emitted)
+        if len(batches) == 1:
+            return batches[0]
+        # One trace context for all: re-number the media of the other batches.
+        context = batches[0].context
+        for batch in batches[1:]:
+            table = np.array(
+                [context.media.id(medium) for medium in batch.context.media.items], dtype=int
+            )
+            batch.medium = table[batch.medium]
+        return RayBatch.concatenate(batches, context)
 
     def add(self, *components):
         """
@@ -85,20 +127,17 @@ class OpticalSystem:
 
     def trace(self):
         """
-        Emit the source rays and trace them; detectors are cleared first.
+        Emit the rays of every source and trace them; detectors are cleared
+        first.
 
         ``source.emit()`` may return a :class:`RayBatch`, a :class:`Ray` or a
         list of rays. Returns all finished rays (also kept in
         ``self.last_rays``).
         """
-        if self.source is None:
+        if not self.sources:
             raise RuntimeError("No source defined.")
         self.clear()
-        emitted = self.source.emit()
-        if isinstance(emitted, Ray):
-            emitted = [emitted]
-        if not isinstance(emitted, RayBatch):
-            emitted = RayBatch.from_rays(emitted)
+        emitted = self.emit()
         self.last_rays = self.tracer.trace(emitted)
         return self.last_rays
 

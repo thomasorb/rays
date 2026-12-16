@@ -129,6 +129,8 @@ class SourceSpec:
     """
 
     kind: str = "bundle"
+    #: Name shown in the editor ("" = SRC, SRC2, ...).
+    name: str = ""
     position: list[float] = field(default_factory=lambda: [-50.0, 0.0, 0.0])
     direction: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0])
     wavelength: float = 632.8e-9
@@ -278,9 +280,35 @@ class ComponentSpec:
 
 
 class Layout:
-    def __init__(self, components=None, source: SourceSpec | None = None):
+    """
+    Components and sources (``sources``: one or more mutually incoherent
+    :class:`SourceSpec`; ``source`` is the first one).
+    """
+
+    def __init__(self, components=None, source: SourceSpec | None = None,
+                 sources=None):
         self.components: list[ComponentSpec] = list(components or [])
-        self.source = source if source is not None else SourceSpec()
+        if sources is not None and source is not None:
+            raise ValueError("Give source or sources, not both.")
+        if sources is None:
+            sources = [source if source is not None else SourceSpec()]
+        self.sources: list[SourceSpec] = list(sources)
+        if not self.sources:
+            raise ValueError("A layout needs at least one source.")
+
+    @property
+    def source(self) -> SourceSpec:
+        """The first source."""
+        return self.sources[0]
+
+    @source.setter
+    def source(self, spec: SourceSpec):
+        self.sources[0] = spec
+
+    def source_name(self, index: int) -> str:
+        """Display name of source ``index`` (its name, or SRC, SRC2...)."""
+        name = self.sources[index].name
+        return name or ("SRC" if index == 0 else f"SRC{index + 1}")
 
     # ------------------------------------------------------------------
     # Editing
@@ -331,7 +359,8 @@ class Layout:
 
     def build_system(self) -> OpticalSystem:
         system = OpticalSystem()
-        system.set_source(self.source.build())
+        for spec in self.sources:
+            system.add_source(spec.build())
         system.add(*(spec.build() for spec in self.components))
         return system
 
@@ -369,7 +398,7 @@ class Layout:
     def to_dict(self) -> dict:
         return {
             "format": FORMAT_VERSION,
-            "source": self.source.to_dict(),
+            "sources": [spec.to_dict() for spec in self.sources],
             "components": [spec.to_dict() for spec in self.components],
         }
 
@@ -381,7 +410,11 @@ class Layout:
             data = convert_v1(data)
         return cls(
             components=[ComponentSpec.from_dict(item) for item in data["components"]],
-            source=SourceSpec.from_dict(data["source"]),
+            # "source": files written before several sources were possible.
+            sources=[
+                SourceSpec.from_dict(item)
+                for item in (data["sources"] if "sources" in data else [data["source"]])
+            ],
         )
 
     def save_json(self, path):

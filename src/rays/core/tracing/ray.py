@@ -49,6 +49,8 @@ class Ray:
         self.optical_length = 0.0
         self.current_material = AIR
         self.termination_reason = None
+        #: Index of the emitting source in its system.
+        self.source_index = 0
         self._branch_id = branch_id
         self._path = None
         self._history = None
@@ -69,6 +71,7 @@ class Ray:
         ray.optical_length = float(rays.opl[i])
         ray.current_material = rays.context.media[rays.medium[i]]
         ray.termination_reason = rays.reason[i]
+        ray.source_index = int(rays.source[i])
         ray._branch_id = None
         ray._path = None
         ray._history = rays.context.history

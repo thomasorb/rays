@@ -87,7 +87,12 @@ def load_layout(args, parser):
 
 
 def apply_source_options(layout, args, parser):
-    source = layout.source
+    """Apply the overrides to every source of the layout."""
+    for source in layout.sources:
+        _apply_source_options(source, args, parser)
+
+
+def _apply_source_options(source, args, parser):
     if args.rays is not None:
         if args.rays < 1:
             parser.error("--rays must be at least 1")
@@ -106,8 +111,7 @@ def report(layout, name: str):
     start = time.perf_counter()
     rays = system.trace()
     elapsed = time.perf_counter() - start
-    source = layout.source
-    n = 1 if source.kind == "single" else source.n_rays
+    n = sum(1 if source.kind == "single" else source.n_rays for source in layout.sources)
     print(f"{name}: {n} source rays, {len(rays)} finished rays, traced in {elapsed:.3f} s")
     for detector in system.detectors:
         detector.report()

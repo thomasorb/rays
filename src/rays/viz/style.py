@@ -54,3 +54,20 @@ def component_color(component_type: str) -> str:
     except KeyError:
         index = zlib.crc32(component_type.encode()) % len(FALLBACK_PALETTE)
         return FALLBACK_PALETTE[index]
+
+
+#: Default ray colours of the 2nd, 3rd... sources of a layout (the first one
+#: uses the intensity colour map), so that several sources stand apart.
+SOURCE_PALETTE = ["#4FC3F7", "#FF7043", "#66BB6A", "#AB47BC", "#FFEE58", "#EC407A"]
+
+
+def source_color(spec, index: int = 0) -> str | None:
+    """
+    Display colour of source ``index``: its ``color`` if set, else None (the
+    intensity colour map) for the first source and a palette colour for the
+    others.
+    """
+    color = getattr(spec, "color", "") or None
+    if color is None and index > 0:
+        color = SOURCE_PALETTE[(index - 1) % len(SOURCE_PALETTE)]
+    return color

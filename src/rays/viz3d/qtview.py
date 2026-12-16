@@ -51,7 +51,8 @@ class QtView3D(QtInteractor):
         self.label_color = label_color
         self.color_of = color_of
 
-    def set_scene(self, system, rays=None, source=None, selected=None, keep_camera=True):
+    def set_scene(self, system, rays=None, source=None, selected=None, keep_camera=True,
+                  source_labels=None):
         """
         Show ``system`` (and ``rays``), with the component named
         ``selected`` outlined; keeps the camera unless it is the first scene.
@@ -61,7 +62,7 @@ class QtView3D(QtInteractor):
         options = {} if self.color_of is None else {"color_of": self.color_of}
         build_scene(
             self, system, rays=rays, source=source, selected=selected,
-            label_color=self.label_color, **options,
+            label_color=self.label_color, source_labels=source_labels, **options,
         )
         if camera is None:
             self.view_isometric()

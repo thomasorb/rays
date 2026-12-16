@@ -104,3 +104,38 @@ def test_layout_roundtrip_keeps_spectrum_and_color(tmp_path):
     layout.save_json(path)
     source = Layout.load_json(path).source
     assert (source.spectrum, source.temperature, source.color) == ("blackbody", 5778, "#ff8800")
+
+
+# ----------------------------------------------------------------------
+# Several sources
+# ----------------------------------------------------------------------
+
+
+def test_two_sources_add_in_intensity_and_keep_their_index():
+    one = SourceSpec(kind="single")
+    other = SourceSpec(kind="single", wavelength=532e-9, position=[-50.0, 1.0, 0.0])
+    layout = classic_michelson()
+    results = []
+    for sources in ([one], [other], [one, other]):
+        layout.sources = sources
+        system = layout.build_system()
+        rays = system.trace()
+        results.append([d.intensity for d in system.detectors])
+    # Mutually incoherent: intensities add.
+    np.testing.assert_allclose(results[2], np.add(results[0], results[1]), atol=1e-12)
+    assert {ray.source_index for ray in rays} == {0, 1}
+    assert {ray.wavelength for ray in rays if ray.source_index == 1} == {532e-9}
+
+
+def test_layout_with_several_sources_roundtrips_and_reads_old_files(tmp_path):
+    layout = classic_michelson()
+    layout.sources.append(SourceSpec(name="sun", spectrum="blackbody", color="#ffaa00"))
+    path = tmp_path / "two.json"
+    layout.save_json(path)
+    loaded = Layout.load_json(path)
+    assert [s.name for s in loaded.sources] == ["", "sun"]
+    assert loaded.source_name(0) == "SRC" and loaded.source_name(1) == "sun"
+    # Files with a single "source" entry still load.
+    data = layout.to_dict()
+    data["source"] = data.pop("sources")[1]
+    assert Layout.from_dict(data).sources[0].name == "sun"
