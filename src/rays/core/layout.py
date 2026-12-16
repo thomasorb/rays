@@ -40,7 +40,7 @@ from scipy.spatial.transform import Rotation
 
 from .components import component_class, component_info
 from .materials import Material, material_from_name, material_to_name
-from .optics.sources import CircularBundleSource, Source
+from .optics.sources import CircularBundleSource, FiberSource, Source
 from .optics.spectrum import Spectrum
 from .system import OpticalSystem
 
@@ -117,7 +117,9 @@ def name_prefix(component_type: str) -> str:
 @dataclass
 class SourceSpec:
     """
-    Source description; ``kind`` is ``"bundle"`` or ``"single"``.
+    Source description; ``kind`` is ``"bundle"``, ``"single"`` or
+    ``"fiber"`` (collimated multimode fibre: ``core_diameter`` µm, ``na``,
+    ``collimator_f`` mm, see :class:`~rays.core.optics.sources.FiberSource`).
 
     ``spectrum``: ``"mono"`` (``wavelength``), ``"blackbody"``
     (``temperature``, e.g. 5800 K for the Sun) or ``"file"`` (two-column
@@ -152,6 +154,9 @@ class SourceSpec:
     spectrum_file: str = ""
     spectrum_unit: str = "cm-1"
     color: str = ""
+    core_diameter: float = 200.0
+    na: float = 0.22
+    collimator_f: float = 15.0
 
     def build_spectrum(self) -> Spectrum | None:
         """The source spectrum (None for a monochromatic source)."""
@@ -186,6 +191,18 @@ class SourceSpec:
                 direction=self.direction,
                 wavelength=self.wavelength,
                 radius=self.radius,
+                n_rays=self.n_rays,
+                seed=self.seed,
+                **polarization,
+            )
+        if self.kind == "fiber":
+            return FiberSource(
+                position=self.position,
+                direction=self.direction,
+                wavelength=self.wavelength,
+                core_diameter=self.core_diameter,
+                na=self.na,
+                collimator_f=self.collimator_f,
                 n_rays=self.n_rays,
                 seed=self.seed,
                 **polarization,

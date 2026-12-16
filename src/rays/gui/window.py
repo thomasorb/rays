@@ -74,6 +74,20 @@ from .fields import BoolField, ChoiceField, ColorField, PathField, TextField
 VIEWS = ("xy", "xz", "yz", "3d")
 
 
+def fiber_summary(source) -> str:
+    """Beam size and field of a fibre source, and the resolution it allows."""
+    if source.core_diameter <= 0 or source.collimator_f <= 0 or not 0 < source.na < 1:
+        return "Invalid fibre parameters."
+    beam = 2 * source.collimator_f * np.tan(np.arcsin(source.na))
+    theta = source.core_diameter * 1e-3 / 2 / source.collimator_f
+    sigma_max = source.sigma_max if source.spectrum != "mono" else 1e-2 / source.wavelength
+    return (
+        f"Beam Ø {beam:.2f} mm, half field {theta * 1e3:.2f} mrad. Field-limited "
+        f"(Jacquinot) resolution at {sigma_max:.0f} cm-1: ~{sigma_max * theta**2:.2f} cm-1 "
+        "(δσ ≈ σmax·θ²)."
+    )
+
+
 def spectrum_summary(source) -> str:
     """One line on a broadband source: samples, coherence length, recurrence."""
     lo, hi, n = source.sigma_min, source.sigma_max, source.n_wavelengths
@@ -582,7 +596,11 @@ class EditorWindow(QMainWindow):
         )
         self._add_buttons(("Add source", self._add_source), ("Remove source", self._remove_source))
         self.trace_vars["name"] = self._add_entry("Name", source.name, "str")
-        self.trace_vars["kind"] = self._add_combobox("Source type", source.kind, ["single", "bundle"])
+        self.trace_vars["kind"] = self._add_combobox(
+            "Source type", source.kind, ["single", "bundle", "fiber"],
+            # Other fields for a fibre: apply, then rebuild the panel.
+            callback=lambda: self._apply_trace_settings() and self._show_trace_panel(),
+        )
         self._add_subtitle("Position [mm]")
         for axis, value in zip(AXIS_NAMES, source.position):
             self.trace_vars[f"position_{axis}"] = self._add_entry(axis.upper(), float(value))
@@ -590,7 +608,19 @@ class EditorWindow(QMainWindow):
         for axis, value in zip(AXIS_NAMES, source.direction):
             self.trace_vars[f"direction_{axis}"] = self._add_entry(axis.upper(), float(value))
         self._add_subtitle("Beam")
-        self.trace_vars["radius"] = self._add_entry("Bundle radius [mm]", float(source.radius))
+        if source.kind == "fiber":
+            self.trace_vars["core_diameter"] = self._add_entry(
+                "Fibre core diameter [µm]", float(source.core_diameter)
+            )
+            self.trace_vars["na"] = self._add_entry("Fibre NA", float(source.na))
+            self.trace_vars["collimator_f"] = self._add_entry(
+                "Collimator focal length [mm]", float(source.collimator_f)
+            )
+            self._add_note(fiber_summary(source))
+        else:
+            self.trace_vars["radius"] = self._add_entry(
+                "Bundle radius [mm]", float(source.radius)
+            )
         self.trace_vars["n_rays"] = self._add_entry("Number of rays", int(source.n_rays), "int")
         # Empty seed: new random bundle at every trace.
         self.trace_vars["seed"] = self._add_entry(
@@ -713,7 +743,9 @@ class EditorWindow(QMainWindow):
             ]
             self._read_spectrum_fields(source)
             source.color = self.trace_vars["color"].get()
-            source.radius = float(self.trace_vars["radius"].get())
+            for name in ("radius", "core_diameter", "na", "collimator_f"):
+                if name in self.trace_vars:
+                    setattr(source, name, float(self.trace_vars[name].get()))
             source.n_rays = int(self.trace_vars["n_rays"].get())
             seed = self.trace_vars["seed"].get().strip()
             source.seed = int(seed) if seed else None

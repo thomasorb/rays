@@ -139,3 +139,52 @@ def test_layout_with_several_sources_roundtrips_and_reads_old_files(tmp_path):
     data = layout.to_dict()
     data["source"] = data.pop("sources")[1]
     assert Layout.from_dict(data).sources[0].name == "sun"
+
+
+# ----------------------------------------------------------------------
+# Fibre source
+# ----------------------------------------------------------------------
+
+
+def test_fiber_source_fills_beam_and_field():
+    spec = SourceSpec(kind="fiber", core_diameter=200, na=0.22, collimator_f=15,
+                      n_rays=4000, seed=1, polarized=False, position=[0, 0, 0],
+                      direction=[1, 0, 0])
+    source = spec.build()
+    batch = source.emit()
+    assert len(batch) == 2 * 4000 and len(np.unique(batch.sample)) == len(batch)
+    radius = np.hypot(batch.origin[:, 1], batch.origin[:, 2])
+    assert radius.max() <= source.beam_radius + 1e-9
+    assert source.beam_radius == pytest.approx(15 * np.tan(np.arcsin(0.22)))
+    angle = np.arccos(np.clip(batch.direction[:, 0], -1, 1))
+    assert angle.max() == pytest.approx(0.1 / 15, rel=0.02)
+    # Polarization stays transverse to each tilted ray.
+    assert np.abs(np.einsum("ij,ij->i", batch.polarization, batch.direction)).max() < 1e-12
+    assert batch.initial_intensity.sum() == pytest.approx(1.0)
+
+
+def test_fiber_field_reduces_michelson_contrast_as_expected():
+    # Michelson unbalanced by an OPD d: a plane wave at field angle θ sees
+    # d·cos θ, so over a uniform disc of half-angle θ the fringes spread over
+    # d·θ²/2 of OPD: contrast |sinc(σ d θ²/2)|.
+    wavelength = 1e-6
+    d_mm = 40.0  # OPD offset; σ·d·θ²/2 ≈ 0.89 → contrast ≈ 0.12
+    theta = 0.1 / 15  # 200 µm core, f = 15 mm
+    spec = SourceSpec(kind="fiber", wavelength=wavelength, n_rays=400, seed=2,
+                      core_diameter=200, na=0.02, collimator_f=15, polarized=True)
+    layout = classic_michelson(source=spec)
+    mirror = layout.component("M2")
+    x0 = mirror.position[0] + d_mm / 2
+    steps = np.linspace(0, wavelength * 1e3, 13)[:-1]  # one fringe of OPD
+    out = []
+    for step in steps:
+        mirror.position[0] = x0 + step / 2
+        system = layout.build_system()
+        system.trace()
+        out.append(system.detector_by_name("DET1").intensity)
+    out = np.array(out)
+    contrast = np.ptp(out) / (out.max() + out.min())
+    sigma_mm = 1 / (wavelength * 1e3)
+    expected = abs(np.sinc(sigma_mm * d_mm * theta**2 / 2))
+    assert expected < 0.2
+    assert contrast == pytest.approx(expected, abs=0.05)

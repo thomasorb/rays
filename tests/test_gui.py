@@ -248,3 +248,17 @@ def test_move_settings_are_kept_between_panels_and_sessions(window):
         assert other.move_vars["points"].get() == 301
     finally:
         other.close()
+
+
+def test_fiber_source_in_trace_panel(window):
+    from PyQt6.QtWidgets import QApplication
+
+    window._show_trace_panel()
+    window.trace_vars["kind"].widget.setCurrentText("fiber")  # rebuilds the panel
+    QApplication.processEvents()
+    assert "core_diameter" in window.trace_vars and "radius" not in window.trace_vars
+    window.trace_vars["core_diameter"].set(105)
+    window.trace_vars["n_rays"].set(20)
+    window._trace_rays()
+    assert window.model.source.kind == "fiber" and window.model.source.core_diameter == 105
+    assert window.current_rays

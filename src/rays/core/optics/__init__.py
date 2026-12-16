@@ -23,7 +23,7 @@ from .interfaces import (
 )
 from .lens import Lens
 from .prisms import PolarizingBeamSplitterCube, SolidCornerCube
-from .sources import CircularBundleSource, Source
+from .sources import CircularBundleSource, FiberSource, Source
 from .volumes import (
     CircularPlateBeamSplitter,
     Compensator,
@@ -46,6 +46,7 @@ __all__ = [
     "Compensator",
     "CornerCube",
     "Detector",
+    "FiberSource",
     "FigureError",
     "Interface",
     "Lens",

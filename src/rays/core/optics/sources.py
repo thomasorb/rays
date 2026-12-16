@@ -78,16 +78,23 @@ class _Polarized:
     def is_broadband(self) -> bool:
         return self.spectrum is not None
 
-    def _make_batch(self, origins, amplitude) -> RayBatch:
-        h, v = polarization_basis(self.direction)
+    def _make_batch(self, origins, amplitude, directions=None) -> RayBatch:
+        """Rays from ``origins`` along ``self.direction``, or along their own
+        ``directions`` (N, 3)."""
+        n = len(origins)
+        if directions is None:
+            directions = np.tile(self.direction, (n, 1))
+        directions = np.asarray(directions, dtype=float)
+        directions = directions / np.linalg.norm(directions, axis=1)[:, None]
+        h, v = polarization_basis(directions)
         jones = jones_vector(self.polarization_deg, self.ellipticity_deg)
         states = [jones]
         if not self.polarized:
             states.append(np.array([-np.conj(jones[1]), np.conj(jones[0])]))
             amplitude = amplitude / np.sqrt(2)
-        n = len(origins)
-        polarization = np.vstack([np.tile(j[0] * h[0] + j[1] * v[0], (n, 1)) for j in states])
+        polarization = np.vstack([j[0] * h + j[1] * v for j in states])
         origins = np.vstack([origins] * len(states))
+        directions = np.vstack([directions] * len(states))
         wavelengths, weights = (
             self.spectral_samples() if getattr(self, "spectrum", None) is not None
             else (np.array([self.wavelength]), np.array([1.0]))
@@ -95,7 +102,7 @@ class _Polarized:
         m = len(wavelengths)
         return RayBatch(
             np.vstack([origins] * m),
-            self.direction,
+            np.vstack([directions] * m),
             np.repeat(wavelengths, len(origins)),
             amplitude * np.repeat(np.sqrt(weights), len(origins)),
             # Each copy (position, polarization, wavelength) is a separate
@@ -181,3 +188,77 @@ class CircularBundleSource(_Polarized):
             + (r * np.sin(theta))[:, None] * v
         )
         return self._make_batch(origins, 1.0 / np.sqrt(self.n_rays))
+
+
+class FiberSource(_Polarized):
+    """
+    Output of a multimode fibre collimated by an ideal lens (or off-axis
+    parabola) of focal length ``collimator_f`` (mm), the beam leaving the
+    lens at ``position`` along ``direction``.
+
+    Each point of the core (diameter ``core_diameter`` µm) becomes a plane
+    wave tilted by up to ``θmax = core radius / f`` (the field of the
+    interferometer); the fibre's numerical aperture ``na`` fills a beam of
+    radius ``f · na`` (mm). Every ray has its own position in the beam and
+    its own field angle (uniform over the core and over the beam), and is a
+    separate incoherent sample: the detectors average the interferogram over
+    the field, which gives the field (étendue) contrast loss. Natural light
+    (``polarized=False``) by default: a fibre scrambles polarization.
+    """
+
+    def __init__(
+        self,
+        position,
+        direction,
+        wavelength=632.8e-9,
+        core_diameter: float = 200.0,
+        na: float = 0.22,
+        collimator_f: float = 15.0,
+        n_rays: int = 64,
+        seed: int | None = None,
+        polarization_deg=0.0,
+        ellipticity_deg=0.0,
+        polarized=False,
+        spectrum: Spectrum | None = None,
+        n_wavelengths: int = 64,
+        spectral_sampling: str = "grid",
+    ):
+        if core_diameter <= 0 or collimator_f <= 0 or not 0 < na < 1:
+            raise ValueError("Fibre: core diameter and focal length > 0, 0 < NA < 1.")
+        if n_rays < 1:
+            raise ValueError("n_rays must be at least 1.")
+        self.position = np.asarray(position, dtype=float)
+        self.direction = _unit(direction)
+        self.wavelength = float(wavelength)
+        self.core_diameter = float(core_diameter)
+        self.na = float(na)
+        self.collimator_f = float(collimator_f)
+        self.n_rays = int(n_rays)
+        self.seed = seed
+        self._init_polarization(polarization_deg, ellipticity_deg, polarized)
+        self._init_spectrum(spectrum, n_wavelengths, spectral_sampling, seed)
+
+    @property
+    def beam_radius(self) -> float:
+        """Collimated beam radius (mm): f · tan(asin(NA))."""
+        return self.collimator_f * np.tan(np.arcsin(self.na))
+
+    @property
+    def half_field(self) -> float:
+        """Half field angle (rad): core radius / f."""
+        return self.core_diameter * 1e-3 / 2 / self.collimator_f
+
+    def emit(self) -> RayBatch:
+        rng = np.random.default_rng(self.seed)
+        u, v = transverse_basis(self.direction)
+
+        def disc(radius):
+            r, theta = rng.random((self.n_rays, 2)).T
+            r = radius * np.sqrt(r)
+            return r * np.cos(2 * np.pi * theta), r * np.sin(2 * np.pi * theta)
+
+        x, y = disc(self.beam_radius)
+        origins = self.position + x[:, None] * u + y[:, None] * v
+        ax, ay = disc(np.tan(self.half_field))
+        directions = self.direction + ax[:, None] * u + ay[:, None] * v
+        return self._make_batch(origins, 1.0 / np.sqrt(self.n_rays), directions)
