@@ -41,6 +41,7 @@ from scipy.spatial.transform import Rotation
 from .components import component_class, component_info
 from .materials import Material, material_from_name, material_to_name
 from .optics.sources import CircularBundleSource, Source
+from .optics.spectrum import Spectrum
 from .system import OpticalSystem
 
 FORMAT_VERSION = 2
@@ -115,7 +116,17 @@ def name_prefix(component_type: str) -> str:
 
 @dataclass
 class SourceSpec:
-    """Source description; ``kind`` is ``"bundle"`` or ``"single"``."""
+    """
+    Source description; ``kind`` is ``"bundle"`` or ``"single"``.
+
+    ``spectrum``: ``"mono"`` (``wavelength``), ``"blackbody"``
+    (``temperature``, e.g. 5800 K for the Sun) or ``"file"`` (two-column
+    ``spectrum_file``, x in ``spectrum_unit`` "cm-1" or "nm"); broadband
+    spectra are cut to ``[sigma_min, sigma_max]`` cm⁻¹ and traced as
+    ``n_wavelengths`` incoherent wavelengths (``spectral_sampling`` "grid"
+    or "random", see :mod:`rays.core.optics.spectrum`).
+    ``color``: display colour of the source and its rays ("" = default).
+    """
 
     kind: str = "bundle"
     position: list[float] = field(default_factory=lambda: [-50.0, 0.0, 0.0])
@@ -130,15 +141,43 @@ class SourceSpec:
     polarization_deg: float = 0.0
     ellipticity_deg: float = 0.0
     polarized: bool = True
+    spectrum: str = "mono"
+    temperature: float = 5800.0
+    sigma_min: float = 4000.0
+    sigma_max: float = 9000.0
+    n_wavelengths: int = 64
+    spectral_sampling: str = "grid"
+    spectrum_file: str = ""
+    spectrum_unit: str = "cm-1"
+    color: str = ""
+
+    def build_spectrum(self) -> Spectrum | None:
+        """The source spectrum (None for a monochromatic source)."""
+        if self.spectrum == "mono":
+            return None
+        if self.spectrum == "blackbody":
+            return Spectrum.blackbody(self.temperature, self.sigma_min, self.sigma_max)
+        if self.spectrum == "file":
+            if not self.spectrum_file:
+                raise ValueError("Choose a spectrum file.")
+            return Spectrum.from_file(
+                self.spectrum_file, self.spectrum_unit, self.sigma_min, self.sigma_max
+            )
+        raise ValueError(f"Unknown source spectrum {self.spectrum!r}")
 
     def build(self):
         polarization = dict(
             polarization_deg=self.polarization_deg,
             ellipticity_deg=self.ellipticity_deg,
             polarized=self.polarized,
+            spectrum=self.build_spectrum(),
+            n_wavelengths=self.n_wavelengths,
+            spectral_sampling=self.spectral_sampling,
         )
         if self.kind == "single":
-            return Source(self.position, self.direction, self.wavelength, **polarization)
+            return Source(
+                self.position, self.direction, self.wavelength, seed=self.seed, **polarization
+            )
         if self.kind == "bundle":
             return CircularBundleSource(
                 position=self.position,

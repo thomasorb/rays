@@ -100,10 +100,25 @@ def plot_component(component, view: str = "xz", ax=None, color=None, label=True)
     return ax
 
 
-def plot_rays(rays, view: str = "xz", ax=None, **kwargs):
+def ray_colors(intensity, color=None) -> np.ndarray:
+    """
+    RGBA colours of rays of relative ``intensity``: the intensity colour map
+    or, with a ``color`` (e.g. the source's), that colour faded with the
+    intensity (log scale, like the colour map).
+    """
+    level = ray_norm()(np.maximum(intensity, config.MIN_RELATIVE_INTENSITY))
+    if color is None:
+        return colormaps[style.RAY_COLORMAP](level)
+    rgba = np.tile(colors.to_rgba(color), (len(level), 1))
+    rgba[:, 3] = 0.15 + 0.85 * np.clip(level, 0, 1)
+    return rgba
+
+
+def plot_rays(rays, view: str = "xz", ax=None, color=None, **kwargs):
     """
     Draw many rays at once (one LineCollection, much faster than
-    :func:`plot_ray` in a loop). Returns the projected paths.
+    :func:`plot_ray` in a loop). Returns the projected paths. ``color``:
+    one colour for every ray (faded with intensity) instead of the colour map.
     """
     ax = _axes(ax)
     i, j = view_axes(view)
@@ -111,20 +126,19 @@ def plot_rays(rays, view: str = "xz", ax=None, **kwargs):
     paths = [np.asarray(ray.path)[:, [i, j]] for ray in rays]
     if not paths:
         return paths
-    intensity = np.maximum(
-        [ray.relative_intensity for ray in rays], config.MIN_RELATIVE_INTENSITY
-    )
-    colors = colormaps[style.RAY_COLORMAP](ray_norm()(intensity))
+    ray_rgba = ray_colors([ray.relative_intensity for ray in rays], color)
+    if color is not None:
+        ray_rgba[:, 3] *= style.RAY_ALPHA
     # Rays that left the system are dashed, so that leaks stand out.
     escaped = np.array([ray.termination_reason == "left the system" for ray in rays])
     for selection, linestyle in ((~escaped, "solid"), (escaped, "dashed")):
         if not selection.any():
             continue
         options = dict(
-            colors=colors[selection],
+            colors=ray_rgba[selection],
             linewidths=1.5,
             linestyles=linestyle,
-            alpha=style.RAY_ALPHA,
+            alpha=None if color is not None else style.RAY_ALPHA,
             zorder=1,
         )
         options.update(kwargs)

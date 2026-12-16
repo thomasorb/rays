@@ -188,3 +188,23 @@ def test_unhandled_exception_is_printed(capfd):
         errors.set_console(None)
     assert "ValueError: boom" in capfd.readouterr().err
     assert "ValueError: boom" in seen[0]
+
+
+def test_broadband_source_and_colour_in_trace_panel(window):
+    from PyQt6.QtWidgets import QApplication
+
+    window._show_trace_panel()
+    window.trace_vars["spectrum"].widget.setCurrentText("blackbody")  # rebuilds the panel
+    QApplication.processEvents()
+    assert "temperature" in window.trace_vars and "wavelength" not in window.trace_vars
+    window.trace_vars["n_wavelengths"].set(8)
+    window.trace_vars["color"].set("#ff8800")
+    window._trace_rays()
+    source = window.model.source
+    assert (source.spectrum, source.n_wavelengths, source.color) == ("blackbody", 8, "#ff8800")
+    assert len({ray.wavelength for ray in window.current_rays}) == 8
+    for view in ("xy", "3d", "xz"):
+        window._set_view(view)
+    window.trace_vars["spectrum"].widget.setCurrentText("mono")
+    QApplication.processEvents()
+    assert "wavelength" in window.trace_vars

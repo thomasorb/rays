@@ -68,9 +68,28 @@ from .utils import (
 from ..presets import PRESETS, classic_michelson
 from ..viz.views import VIEW_MAP, plot_component, plot_rays
 from . import errors, theme
-from .fields import BoolField, ChoiceField, TextField
+from .fields import BoolField, ChoiceField, ColorField, PathField, TextField
 
 VIEWS = ("xy", "xz", "yz", "3d")
+
+
+def spectrum_summary(source) -> str:
+    """One line on a broadband source: samples, coherence length, recurrence."""
+    lo, hi, n = source.sigma_min, source.sigma_max, source.n_wavelengths
+    if not 0 < lo < hi or n < 1:
+        return "Invalid band or number of wavelengths."
+    text = (
+        f"{n} wavelengths, {1e4 / hi:.3f}-{1e4 / lo:.3f} µm; fringes only within "
+        f"~{1e4 / (hi - lo):.2f} µm of OPD around ZPD (coherence length 1/Δσ)."
+    )
+    if source.spectral_sampling == "grid":
+        text += (
+            f" Grid step {(hi - lo) / n:.3g} cm-1: the interferogram repeats every "
+            f"{n / (hi - lo) * 10:.3g} mm of OPD (resolution 0.5 cm-1 needs a step < 0.5 cm-1)."
+        )
+    else:
+        text += f" Random sampling: noise ~{1 / np.sqrt(n):.2g} on the fringes far from ZPD."
+    return text
 
 
 def _defer_delete(obj):
@@ -547,7 +566,6 @@ class EditorWindow(QMainWindow):
         for axis, value in zip(AXIS_NAMES, source.direction):
             self.trace_vars[f"direction_{axis}"] = self._add_entry(axis.upper(), float(value))
         self._add_subtitle("Beam")
-        self.trace_vars["wavelength"] = self._add_entry("Wavelength [m]", float(source.wavelength))
         self.trace_vars["radius"] = self._add_entry("Bundle radius [mm]", float(source.radius))
         self.trace_vars["n_rays"] = self._add_entry("Number of rays", int(source.n_rays), "int")
         # Empty seed: new random bundle at every trace.
@@ -563,7 +581,48 @@ class EditorWindow(QMainWindow):
         self.trace_vars["polarized"] = self._add_checkbox(
             "Polarized (unchecked: natural light)", source.polarized
         )
+        self._add_spectrum_fields(source)
+        self._add_subtitle("Display")
+        self.trace_vars["color"] = ColorField(source.color, on_change=self._apply_trace_settings)
+        self.panel_form.addRow("Source colour", self.trace_vars["color"].widget)
         self._add_buttons(("Apply", self._apply_trace_settings), ("Trace", self._trace_rays))
+
+    def _add_spectrum_fields(self, source):
+        """Monochromatic wavelength, or broadband spectrum (black body, file)."""
+        self._add_subtitle("Spectrum")
+        self.trace_vars["spectrum"] = self._add_combobox(
+            "Spectrum", source.spectrum, ["mono", "blackbody", "file"],
+            # Other fields: apply, then rebuild the panel.
+            callback=lambda: self._apply_trace_settings() and self._show_trace_panel(),
+        )
+        if source.spectrum == "mono":
+            self.trace_vars["wavelength"] = self._add_entry(
+                "Wavelength [m]", float(source.wavelength)
+            )
+            return
+        if source.spectrum == "blackbody":
+            self.trace_vars["temperature"] = self._add_entry(
+                "Temperature [K] (Sun: 5800)", float(source.temperature)
+            )
+        else:
+            self.trace_vars["spectrum_file"] = PathField(
+                source.spectrum_file, "Spectrum file",
+                "Spectra (*.txt *.dat *.csv);;All files (*)",
+                on_return=self._apply_trace_settings,
+            )
+            self.panel_form.addRow("File (x, density)", self.trace_vars["spectrum_file"].widget)
+            self.trace_vars["spectrum_unit"] = self._add_combobox(
+                "x unit", source.spectrum_unit, ["cm-1", "nm"]
+            )
+        self.trace_vars["sigma_min"] = self._add_entry("Min wavenumber [cm-1]", float(source.sigma_min))
+        self.trace_vars["sigma_max"] = self._add_entry("Max wavenumber [cm-1]", float(source.sigma_max))
+        self.trace_vars["n_wavelengths"] = self._add_entry(
+            "Number of wavelengths", int(source.n_wavelengths), "int"
+        )
+        self.trace_vars["spectral_sampling"] = self._add_combobox(
+            "Sampling", source.spectral_sampling, ["grid", "random"]
+        )
+        self._add_note(spectrum_summary(source))
 
     def _apply_trace_settings(self) -> bool:
         old_state = asdict(self.model.source)
@@ -576,7 +635,8 @@ class EditorWindow(QMainWindow):
             source.direction = [
                 float(self.trace_vars[f"direction_{axis}"].get()) for axis in AXIS_NAMES
             ]
-            source.wavelength = float(self.trace_vars["wavelength"].get())
+            self._read_spectrum_fields(source)
+            source.color = self.trace_vars["color"].get()
             source.radius = float(self.trace_vars["radius"].get())
             source.n_rays = int(self.trace_vars["n_rays"].get())
             seed = self.trace_vars["seed"].get().strip()
@@ -594,6 +654,17 @@ class EditorWindow(QMainWindow):
             return False
         self._render_scene()
         return True
+
+    def _read_spectrum_fields(self, source):
+        source.spectrum = self.trace_vars["spectrum"].get()
+        for name, kind in (
+            ("wavelength", float), ("temperature", float), ("sigma_min", float),
+            ("sigma_max", float), ("n_wavelengths", int), ("spectral_sampling", str),
+            ("spectrum_file", str), ("spectrum_unit", str),
+        ):
+            field = self.trace_vars.get(name)
+            if field is not None:
+                setattr(source, name, kind(field.get()))
 
     def _update_trace_vars_from_source(self):
         """Update the trace panel without rebuilding it (source dragged)."""
@@ -616,6 +687,8 @@ class EditorWindow(QMainWindow):
             self._rebuild_system()
             return self.system.trace()
 
+        if self.model.source.spectrum != "mono":
+            self._log(spectrum_summary(self.model.source))
         rays = self._run_logged(action, success_message="Ray tracing completed.")
         if rays is None:
             return
@@ -1061,18 +1134,20 @@ class EditorWindow(QMainWindow):
         source_xy = _project_point(self.model.source.position, view)
         direction_xy = _project_vector(self.model.source.direction, view)
         projected_limits.append(source_xy)
+        source_color = self.model.source.color or None
         self.axes.plot(
-            [source_xy[0]], [source_xy[1]], marker="*", color="gold", markersize=14, zorder=40
+            [source_xy[0]], [source_xy[1]], marker="*", color=source_color or "gold",
+            markersize=14, zorder=40,
         )
         self.axes.annotate(
             "SRC", xy=source_xy, xytext=(6, 6), textcoords="offset points", fontsize=8
         )
         self.axes.arrow(
             source_xy[0], source_xy[1], direction_xy[0] * 10.0, direction_xy[1] * 10.0,
-            width=0.15, color="goldenrod", length_includes_head=True, zorder=30,
+            width=0.15, color=source_color or "goldenrod", length_includes_head=True, zorder=30,
         )
         if self.current_rays is not None:
-            for path in plot_rays(self.current_rays, view=view, ax=self.axes):
+            for path in plot_rays(self.current_rays, view=view, ax=self.axes, color=source_color):
                 projected_limits.extend(path)
 
         self.axes.grid(True)

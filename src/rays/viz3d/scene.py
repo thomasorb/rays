@@ -20,6 +20,7 @@ from ..core.geometry.apertures import AnnularAperture
 from ..core.optics.volumes import OpticalVolume
 from ..core.tracing import Ray
 from ..viz.style import component_color, style
+from ..viz.views import ray_colors
 
 #: Rings used to mesh a curved surface (a flat one needs a single fan).
 CURVED_RINGS = 12
@@ -241,16 +242,29 @@ def build_scene(
         position = np.asarray(source.position, dtype=float)
         direction = np.asarray(source.direction, dtype=float)
         direction = direction / (np.linalg.norm(direction) or 1.0)
-        plotter.add_mesh(pv.Sphere(radius=1.0, center=position), color="gold", pickable=False)
+        source_color = getattr(source, "color", "") or None
         plotter.add_mesh(
-            pv.Arrow(start=position, direction=direction, scale=10.0), color="goldenrod",
-            pickable=False,
+            pv.Sphere(radius=1.0, center=position), color=source_color or "gold", pickable=False
+        )
+        plotter.add_mesh(
+            pv.Arrow(start=position, direction=direction, scale=10.0),
+            color=source_color or "goldenrod", pickable=False,
         )
         label_points.append(position)
         label_names.append("SRC")
 
     mesh = rays_mesh(rays)
-    if mesh is not None:
+    ray_color = getattr(source, "color", "") or None if source is not None else None
+    if mesh is not None and ray_color is not None:
+        # One colour (the source's), faded with the intensity.
+        rgba = ray_colors(mesh.cell_data["relative_intensity"], ray_color)
+        rgba[:, 3] = np.maximum(rgba[:, 3], 0.35)
+        mesh.cell_data["rgba"] = (rgba * 255).astype(np.uint8)
+        plotter.add_mesh(
+            mesh, scalars="rgba", rgba=True, line_width=1.5, show_scalar_bar=False,
+            pickable=False,
+        )
+    elif mesh is not None:
         plotter.add_mesh(
             mesh,
             scalars="relative_intensity",
