@@ -1,0 +1,300 @@
+{
+  "vendor": "Thorlabs",
+  "notes": "status: measured = vendor data curves, spec = catalogue specification, verify = value assumed, check on the product page or the part itself.",
+  "parts": [
+    {
+      "id": "BSW24",
+      "description": "Ø2\" 50:50 IR fused silica plate beamsplitter, coating 0.9 - 2.6 µm, t = 8 mm",
+      "component_type": "CircularPlateBeamSplitter",
+      "params": {
+        "diameter": 50.8,
+        "thickness": 8.0,
+        "material": "FusedSilica",
+        "wedge_angle_deg": 0.5,
+        "coating": "Thorlabs BSW24 50:50 front (0.9-2.6 um, spec)",
+        "back_R": 0.01,
+        "back_T": 0.99
+      },
+      "specs": {
+        "wavelength_range_nm": [
+          900,
+          2600
+        ],
+        "AOI_deg": 45,
+        "split": "50:50",
+        "material": "IR fused silica (Infrasil)",
+        "wedge": "30 arcmin (verify)",
+        "back_side": "AR coated (R not given, 1 % assumed)"
+      },
+      "status": {
+        "geometry": "spec",
+        "coating": "spec",
+        "wedge": "verify",
+        "back_coating": "verify"
+      },
+      "cart": "2026-08-24",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=BSW24"
+    },
+    {
+      "id": "BSW28",
+      "description": "Ø1/2\" 50:50 UVFS plate beamsplitter, coating 600 - 1700 nm, t = 3 mm",
+      "component_type": "CircularPlateBeamSplitter",
+      "params": {
+        "diameter": 12.7,
+        "thickness": 3.0,
+        "material": "FusedSilica",
+        "wedge_angle_deg": 0.5,
+        "coating": "Thorlabs BSW28-30 50:50 front (600-1700 nm)",
+        "back_coating": "Thorlabs BSW28-30 back AR (600-1700 nm)"
+      },
+      "specs": {
+        "wavelength_range_nm": [
+          600,
+          1700
+        ],
+        "AOI_deg": 45,
+        "split": "50 ± 10 % (Rabs, Tabs)",
+        "R_plus_T": "> 99 %",
+        "Ts_minus_Tp": "< 40 %",
+        "back_AR": "Ravg < 1.5 % at 45°, 600 - 1700 nm",
+        "wedge": "30 arcmin (verify)"
+      },
+      "status": {
+        "geometry": "spec",
+        "coating": "measured (Thorlabs typical data)",
+        "back_coating": "derived from data",
+        "wedge": "verify"
+      },
+      "cart": "2026-10-19",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=BSW28"
+    },
+    {
+      "id": "BSW29",
+      "description": "Ø1\" 50:50 UVFS plate beamsplitter, coating 600 - 1700 nm, t = 5 mm",
+      "component_type": "CircularPlateBeamSplitter",
+      "params": {
+        "diameter": 25.4,
+        "thickness": 5.0,
+        "material": "FusedSilica",
+        "wedge_angle_deg": 0.5,
+        "coating": "Thorlabs BSW28-30 50:50 front (600-1700 nm)",
+        "back_coating": "Thorlabs BSW28-30 back AR (600-1700 nm)"
+      },
+      "specs": {
+        "wavelength_range_nm": [
+          600,
+          1700
+        ],
+        "AOI_deg": 45,
+        "split": "50 ± 10 %",
+        "back_AR": "Ravg < 1.5 % at 45°"
+      },
+      "status": {
+        "geometry": "spec (thickness verify)",
+        "coating": "measured (Thorlabs typical data)",
+        "wedge": "verify"
+      },
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=BSW29"
+    },
+    {
+      "id": "BSW30",
+      "description": "Ø2\" 50:50 UVFS plate beamsplitter, coating 600 - 1700 nm, t = 8 mm",
+      "component_type": "CircularPlateBeamSplitter",
+      "params": {
+        "diameter": 50.8,
+        "thickness": 8.0,
+        "material": "FusedSilica",
+        "wedge_angle_deg": 0.5,
+        "coating": "Thorlabs BSW28-30 50:50 front (600-1700 nm)",
+        "back_coating": "Thorlabs BSW28-30 back AR (600-1700 nm)"
+      },
+      "specs": {
+        "wavelength_range_nm": [
+          600,
+          1700
+        ],
+        "AOI_deg": 45,
+        "split": "50 ± 10 %",
+        "back_AR": "Ravg < 1.5 % at 45°"
+      },
+      "status": {
+        "geometry": "spec (thickness verify)",
+        "coating": "measured (Thorlabs typical data)",
+        "wedge": "verify"
+      },
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=BSW30"
+    },
+    {
+      "id": "HRR204-M01",
+      "description": "UVFS hollow retroreflector, Ø0.9\" clear aperture, protected gold",
+      "component_type": "CornerCube",
+      "params": {
+        "aperture": 22.86,
+        "R": 1.0,
+        "coating_n": 0.18344,
+        "coating_k": 3.4332
+      },
+      "specs": {
+        "clear_aperture_mm": 22.86,
+        "coating": "protected gold (n, k of gold at 633 nm used; the protection layer is ignored)",
+        "beam_deviation": "verify on the product page"
+      },
+      "status": {
+        "geometry": "spec",
+        "coating": "approximate (bare gold n, k)"
+      },
+      "cart": "2026-08-24",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=HRR204-M01"
+    },
+    {
+      "id": "BB05-E02",
+      "description": "Ø1/2\" broadband dielectric mirror, 400 - 750 nm",
+      "component_type": "CircularMirror",
+      "params": {
+        "diameter": 12.7,
+        "coating": "Thorlabs E02 dielectric mirror (400-750 nm, spec)"
+      },
+      "specs": {
+        "wavelength_range_nm": [
+          400,
+          750
+        ],
+        "Ravg": "> 99 %",
+        "AOI_deg": "0 - 45",
+        "thickness_mm": 6.0
+      },
+      "status": {
+        "geometry": "spec",
+        "coating": "spec (flat 99 %)"
+      },
+      "cart": "2026-10-19",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=BB05-E02"
+    },
+    {
+      "id": "WPQSM05-633",
+      "description": "Ø1/2\" zero-order quarter-wave plate in SM05 mount, 633 nm",
+      "component_type": "WavePlate",
+      "params": {
+        "diameter": 10.0,
+        "retardance": 0.25,
+        "design_wavelength_nm": 632.8,
+        "coating": "Thorlabs AR 633 nm (R < 0.25 %, spec)"
+      },
+      "specs": {
+        "wavelength_nm": 633,
+        "retardance": "λ/4",
+        "optic_diameter_mm": 12.7,
+        "clear_aperture_mm": "~10 (verify)",
+        "AR": "R < 0.25 %"
+      },
+      "status": {
+        "geometry": "spec (clear aperture verify)",
+        "coating": "spec"
+      },
+      "cart": "2026-10-30",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=WPQSM05-633"
+    },
+    {
+      "id": "CCM5-PBS20-633",
+      "description": "16 mm cage-cube-mounted polarizing beamsplitter cube, 633 nm",
+      "component_type": "PolarizingBeamSplitterCube",
+      "params": {
+        "size": 10.0,
+        "material": {
+          "name": "Custom",
+          "n": 1.7157
+        },
+        "Rs": 0.995,
+        "Ts": 0.001,
+        "Rp": 0.05,
+        "Tp": 0.95,
+        "face_R": 0.0025
+      },
+      "specs": {
+        "wavelength_nm": 633,
+        "extinction_Tp_Ts": "> 1000:1",
+        "material": "N-SF1 (n = 1.716 at 633 nm, verify)",
+        "cube_size_mm": "10 (verify: 16 mm cage cube)"
+      },
+      "status": {
+        "geometry": "verify",
+        "coating": "typical Thorlabs PBS values (verify)"
+      },
+      "cart": "2026-10-30",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=CCM5-PBS20-633"
+    },
+    {
+      "id": "SM05PD1A",
+      "description": "Large area mounted Si photodiode, 350 - 1100 nm, 3.6 x 3.6 mm",
+      "component_type": "Detector",
+      "params": {
+        "width": 3.6,
+        "height": 3.6,
+        "response": "Si photodiode (SM05PD1A, approx.)"
+      },
+      "specs": {
+        "active_area_mm": "3.6 x 3.6 (13 mm²)",
+        "wavelength_range_nm": [
+          350,
+          1100
+        ],
+        "peak_nm": 970
+      },
+      "status": {
+        "geometry": "spec",
+        "response": "approximate"
+      },
+      "cart": "2026-08-24, 2026-10-19",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=SM05PD1A"
+    }
+  ],
+  "sources": [
+    {
+      "id": "HNL020LB",
+      "description": "HeNe laser, 632.8 nm, 2 mW, polarized",
+      "source": {
+        "kind": "bundle",
+        "spectrum": "mono",
+        "wavelength": 6.328e-07,
+        "radius": 0.315,
+        "n_rays": 5,
+        "polarized": true
+      },
+      "specs": {
+        "power_mW": 2,
+        "beam_diameter_mm": 0.63,
+        "divergence_mrad": 1.3,
+        "polarization": "linear, > 500:1"
+      },
+      "status": {
+        "all": "spec"
+      },
+      "cart": "2026-08-24",
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=HNL020LB"
+    },
+    {
+      "id": "FG105LCA+F110",
+      "description": "Ø105 µm NA 0.22 multimode fibre with an f = 11 mm collimator",
+      "source": {
+        "kind": "fiber",
+        "core_diameter": 105.0,
+        "na": 0.22,
+        "collimator_f": 11.0,
+        "polarized": false,
+        "n_rays": 64
+      },
+      "specs": {
+        "core_um": 105,
+        "NA": 0.22,
+        "collimator_f_mm": 11,
+        "beam_diameter_mm": "2 f tan(asin NA) = 4.9",
+        "half_field_mrad": "core/2f = 4.8"
+      },
+      "status": {
+        "fiber": "spec",
+        "collimator": "verify (part not in the carts, f = 11 mm from the design)"
+      },
+      "url": "https://www.thorlabs.com/thorproduct.cfm?partnumber=FG105LCA"
+    }
+  ]
+}

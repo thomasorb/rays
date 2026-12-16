@@ -262,3 +262,19 @@ def test_fiber_source_in_trace_panel(window):
     window._trace_rays()
     assert window.model.source.kind == "fiber" and window.model.source.core_diameter == 105
     assert window.current_rays
+
+
+def test_catalogue_part_and_source_preset(window):
+    index = window.add_part_combo.findData("BSW28")
+    window.add_part_combo.setCurrentIndex(index)
+    window._add_part()
+    spec = window.model.components[window.selected_index]
+    assert spec.part == "BSW28" and spec.params["coating"].startswith("Thorlabs BSW28")
+    assert window.component_vars["coating"].get() == spec.params["coating"]
+    window._apply_component_changes()
+    window._show_trace_panel()
+    window.trace_vars["preset"].set("HNL020LB")
+    window._apply_source_preset()
+    assert window.model.source.radius == pytest.approx(0.315)
+    window._trace_rays()
+    assert window.current_rays

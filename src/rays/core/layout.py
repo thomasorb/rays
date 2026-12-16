@@ -226,6 +226,9 @@ class ComponentSpec:
     rotation_deg: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     #: Constructor parameters, JSON-ready. Missing ones take their default.
     params: dict = field(default_factory=dict)
+    #: Catalogue part id (see :mod:`rays.core.parts`), "" if none. Only a
+    #: label: ``params`` holds the values actually used.
+    part: str = ""
 
     @property
     def rotation(self) -> Rotation:
@@ -278,6 +281,7 @@ class ComponentSpec:
             "position": [float(x) for x in self.position],
             "rotation_deg": [float(x) for x in self.rotation_deg],
             "params": dict(self.params),
+            **({"part": self.part} if self.part else {}),
         }
 
     @classmethod
@@ -288,6 +292,7 @@ class ComponentSpec:
             position=list(data.get("position", [0.0, 0.0, 0.0])),
             rotation_deg=list(data.get("rotation_deg", [0.0, 0.0, 0.0])),
             params=dict(data.get("params", {})),
+            part=data.get("part", ""),
         )
 
 
@@ -358,6 +363,20 @@ class Layout:
             rotation_deg=list(rotation_deg) if rotation_deg is not None else [0.0] * 3,
             params={**default_params(component_type), **params},
         )
+        self.components.append(spec)
+        return spec
+
+    def add_part(self, part_id: str, name: str | None = None, position=None,
+                 rotation_deg=None, **params) -> ComponentSpec:
+        """Add a catalogue part (see :mod:`rays.core.parts`)."""
+        from . import parts
+
+        part = parts.get_part(part_id)
+        spec = parts.component_spec(
+            part_id, name=name or self.unique_name(part.component_type),
+            position=position, rotation_deg=rotation_deg, **params,
+        )
+        spec.params = {**default_params(spec.component_type), **spec.params}
         self.components.append(spec)
         return spec
 

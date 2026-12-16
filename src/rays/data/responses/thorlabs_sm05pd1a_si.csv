@@ -1,0 +1,17 @@
+# name: Si photodiode (SM05PD1A, approx.)
+# source: approximate typical silicon responsivity (A/W) read from generic Si photodiode curves; SM05PD1A spec range 350-1100 nm, peak ~970 nm
+# notes: approximate: replace by the Thorlabs responsivity data file
+# unit: A/W
+wavelength_nm, response
+350, 0.10
+400, 0.16
+500, 0.28
+600, 0.38
+633, 0.41
+700, 0.47
+800, 0.54
+900, 0.60
+970, 0.62
+1000, 0.55
+1050, 0.35
+1100, 0.12

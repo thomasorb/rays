@@ -40,7 +40,7 @@ def test_parameters_come_from_the_signature():
     names = [p.name for p in info.parameters]
     assert names == [
         "thickness", "width", "height", "material", "wedge_angle_deg",
-        "R", "T", "back_R", "back_T",
+        "R", "T", "back_R", "back_T", "coating", "back_coating",
     ]
     assert info.parameter("material").kind == "material"
     assert info.parameter("R").default == 0.5

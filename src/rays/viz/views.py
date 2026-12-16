@@ -149,6 +149,89 @@ def plot_rays(rays, view: str = "xz", ax=None, color=None, **kwargs):
     return paths
 
 
+def ray_segments(rays, view: str = "xz", resolution: float = 1e-3):
+    """
+    The traced rays as distinct projected segments, for fast drawing.
+
+    Every node of the trace tree (one straight piece of a ray) is one
+    segment, drawn once however many finished rays share it, and segments
+    that project onto the same place (spectral samples, polarizations,
+    rays on the view axis) are merged; ``resolution`` is the merging step,
+    relative to the extent of the rays. Each segment gets the largest
+    relative intensity of the finished rays that went through it.
+
+    ``rays``: :class:`~rays.core.tracing.ray.TracedRays`. Returns
+    ``{source_index: (segments (K, 2, 2), intensity (K,), escaped (K,))}``
+    (``escaped``: last piece of a ray that left the system), or None when
+    ``rays`` has no trace history (then use :func:`plot_rays`).
+    """
+    batch = getattr(rays, "batch", None)
+    history = getattr(getattr(batch, "context", None), "history", None)
+    if batch is None or history is None or len(batch) == 0:
+        return None
+    parent, _label, _sample, start, end = history._arrays()
+    i, j = view_axes(view)
+    initial = np.asarray(batch.initial_intensity, dtype=float)
+    intensity = np.abs(np.asarray(batch.amplitude)) ** 2
+    relative = np.divide(intensity, initial, out=np.zeros_like(intensity), where=initial > 0)
+    escaped_leaf = np.asarray(batch.reason == "left the system", dtype=bool)
+    leaves = np.asarray(batch.node, dtype=int)
+    sources = np.asarray(batch.source, dtype=int)
+    result = {}
+    for source in np.unique(sources):
+        mine = sources == source
+        # Largest intensity of the finished rays below each node.
+        level = np.full(len(parent), -1.0)
+        np.maximum.at(level, leaves[mine], relative[mine])
+        nodes = np.unique(leaves[mine])
+        while nodes.size:
+            up = parent[nodes]
+            keep = up >= 0
+            nodes, up = nodes[keep], up[keep]
+            np.maximum.at(level, up, level[nodes])
+            nodes = np.unique(up)
+        escaped = np.zeros(len(parent), dtype=bool)
+        escaped[leaves[mine & escaped_leaf]] = True
+        drawn = (level >= 0) & ~np.isnan(end[:, 0])
+        seg = np.stack([start[drawn][:, [i, j]], end[drawn][:, [i, j]]], axis=1)
+        level_d, escaped_d = level[drawn], escaped[drawn]
+        if len(seg):
+            # Merge segments that coincide at the drawing resolution.
+            flat = seg.reshape(len(seg), 4)
+            span = max(float(np.ptp(flat[:, [0, 2]])), float(np.ptp(flat[:, [1, 3]])), 1e-9)
+            key = np.column_stack([np.round(flat / (span * resolution)), escaped_d])
+            key = np.ascontiguousarray(key.astype(np.int64)).view(
+                np.dtype((np.void, 5 * 8))).ravel()
+            _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
+            merged = np.full(len(first), -1.0)
+            np.maximum.at(merged, inverse.ravel(), level_d)
+            seg, level_d, escaped_d = seg[first], merged, escaped_d[first]
+        result[int(source)] = (seg, level_d, escaped_d)
+    return result
+
+
+def plot_segments(segments, intensity, escaped, ax=None, color=None, **kwargs):
+    """Draw :func:`ray_segments` output (one LineCollection per line style)."""
+    ax = _axes(ax)
+    if not len(segments):
+        return
+    rgba = ray_colors(intensity, color)
+    if color is not None:
+        rgba[:, 3] *= style.RAY_ALPHA
+    order = np.argsort(intensity)  # brightest on top
+    for selection, linestyle in ((~escaped, "solid"), (escaped, "dashed")):
+        chosen = order[selection[order]]
+        if not len(chosen):
+            continue
+        options = dict(
+            colors=rgba[chosen], linewidths=1.5, linestyles=linestyle,
+            alpha=None if color is not None else style.RAY_ALPHA, zorder=1,
+        )
+        options.update(kwargs)
+        ax.add_collection(LineCollection(segments[chosen], **options))
+    ax.autoscale_view()
+
+
 def plot_system(system, rays=None, view: str = "xz", figsize=(8, 6), ax=None):
     """Draw every component of an ``OpticalSystem`` and, optionally, rays."""
     ax = _axes(ax, figsize)

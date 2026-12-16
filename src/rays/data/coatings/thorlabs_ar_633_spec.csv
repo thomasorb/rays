@@ -1,0 +1,6 @@
+# name: Thorlabs AR 633 nm (R < 0.25 %, spec)
+# source: Thorlabs specification of the WPQSM05-633 zero-order wave plate AR coating (cart 2026-10-30)
+# notes: single wavelength specification, flat around 633 nm (not valid far from 633 nm)
+wavelength_nm, Rs, Rp, Ts, Tp
+600, 0.0025, 0.0025, 0.9975, 0.9975
+670, 0.0025, 0.0025, 0.9975, 0.9975

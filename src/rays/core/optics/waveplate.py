@@ -35,6 +35,7 @@ class WavePlate(Interface):
         design_wavelength_nm: float = 632.8,
         R: float = 0.0,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         if design_wavelength_nm <= 0:
@@ -45,6 +46,7 @@ class WavePlate(Interface):
         self.design_wavelength_nm = float(design_wavelength_nm)
         self.aperture = CircularAperture(self.diameter)
         self._init_interface(AIR, AIR, R, 1.0 - R, DEFAULT_PHASE_REFLECTION)
+        self.set_coating(coating)
 
     @property
     def fast_axis(self) -> np.ndarray:

@@ -49,6 +49,8 @@ from ..core import logger
 from ..core.components import component_info, component_names
 from ..core.layout import ComponentSpec, Layout, SourceSpec
 from ..core.materials import material_names
+from ..core import parts
+from ..core.optics import coatings
 from .labels import _material_value, material_index, parameter_label
 from .constants import AXIS_INDEX, AXIS_NAMES
 from .picking import _element_projection, _projected_points, _projection_distance
@@ -67,7 +69,9 @@ from .utils import (
 )
 from ..presets import PRESETS, classic_michelson
 from ..viz.style import source_color
-from ..viz.views import VIEW_MAP, plot_component, plot_rays
+from ..viz.views import (
+    VIEW_MAP, plot_component, plot_rays, plot_segments, ray_segments,
+)
 from . import errors, theme
 from .fields import BoolField, ChoiceField, ColorField, PathField, TextField
 
@@ -344,6 +348,18 @@ class EditorWindow(QMainWindow):
         add_row.addWidget(add_button)
         layout.addLayout(add_row)
 
+        part_row = QHBoxLayout()
+        self.add_part_combo = QComboBox()
+        self.add_part_combo.setToolTip("Catalogue parts (rays/data/parts, ~/.config/rays/parts)")
+        for part_id in parts.part_ids():
+            part = parts.get_part(part_id)
+            self.add_part_combo.addItem(f"{part.vendor} {part.id}: {part.description}", part.id)
+        add_part_button = QPushButton("Add part")
+        add_part_button.clicked.connect(self._add_part)
+        part_row.addWidget(self.add_part_combo, 1)
+        part_row.addWidget(add_part_button)
+        layout.addLayout(part_row)
+
         self.remove_button = QPushButton("Remove selected")
         self.remove_button.clicked.connect(self._remove_selected_component)
         layout.addWidget(self.remove_button)
@@ -486,9 +502,14 @@ class EditorWindow(QMainWindow):
         spec = self.model.components[self.selected_index]
         info = component_info(spec.component_type)
         self.statusBar().showMessage(f"{spec.name} ({spec.component_type})")
-        heading = QLabel(spec.component_type)
+        heading = QLabel(spec.component_type + (f"  ·  {spec.part}" if spec.part else ""))
         heading.setObjectName("subtitle")
         self.panel_form.addRow(heading)
+        if spec.part:
+            try:
+                self._add_note(parts.get_part(spec.part).summary())
+            except KeyError:
+                self._add_note(f"Part {spec.part} is not in the catalogue.")
 
         self.component_vars["name"] = self._add_entry("Name", spec.name, "str")
         for group, values in (("position", spec.position), ("rotation", spec.rotation_deg)):
@@ -513,6 +534,12 @@ class EditorWindow(QMainWindow):
                 )
             elif parameter.kind == "bool":
                 self.component_vars[parameter.name] = self._add_checkbox(label, value)
+            elif parameter.name in ("coating", "back_coating", "response"):
+                names = (coatings.response_names() if parameter.name == "response"
+                         else coatings.coating_names())
+                self.component_vars[parameter.name] = self._add_combobox(
+                    label + " (curve)", value, ["", *names]
+                )
             else:
                 self.component_vars[parameter.name] = self._add_entry(
                     label, value, parameter.kind if parameter.kind in ("int", "str") else "float"
@@ -595,6 +622,12 @@ class EditorWindow(QMainWindow):
             "Source", names[self.source_index], names, callback=self._select_source,
         )
         self._add_buttons(("Add source", self._add_source), ("Remove source", self._remove_source))
+        presets = parts.part_ids(sources=True)
+        if presets:
+            self.trace_vars["preset"] = self._add_combobox(
+                "Catalogue preset", presets[0], presets, callback=lambda: None
+            )
+            self._add_buttons(("Apply preset", self._apply_source_preset))
         self.trace_vars["name"] = self._add_entry("Name", source.name, "str")
         self.trace_vars["kind"] = self._add_combobox(
             "Source type", source.kind, ["single", "bundle", "fiber"],
@@ -762,6 +795,22 @@ class EditorWindow(QMainWindow):
             return False
         self._render_scene()
         return True
+
+    def _apply_source_preset(self):
+        part_id = self.trace_vars["preset"].get()
+        source = self._source()
+        old_state = asdict(source)
+        try:
+            parts.apply_source(part_id, source)
+            self._clear_rays()
+            self._rebuild_system()
+        except Exception as exc:
+            self.model.sources[self.source_index] = SourceSpec(**old_state)
+            self._rebuild_system()
+            self._fail("Invalid preset", f"Cannot apply {part_id}: {exc}", exc)
+        self._show_trace_panel()
+        self._render_scene()
+        self._log(f"Source {self.model.source_name(self.source_index)}: preset {part_id}.")
 
     def _read_spectrum_fields(self, source):
         source.spectrum = self.trace_vars["spectrum"].get()
@@ -1080,6 +1129,26 @@ class EditorWindow(QMainWindow):
             return None
         return self.model.components[self.selected_index].name
 
+    def _add_part(self):
+        part_id = self.add_part_combo.currentData()
+        if not part_id:
+            return
+        try:
+            spec = self.model.add_part(part_id)
+            self.selected_index = len(self.model.components) - 1
+            self._clear_rays()
+            self._rebuild_system()
+        except Exception as exc:
+            if self.model.components and self.model.components[-1].part == part_id:
+                self.model.components.pop()
+            self.selected_index = None
+            self._rebuild_system()
+            self._fail("Invalid part", f"Cannot add part {part_id}: {exc}", exc)
+            return
+        self._show_component_panel()
+        self._render_scene()
+        self._log(f"Added {spec.name} ({part_id}).")
+
     def _add_component(self):
         spec = self.model.add_component(self.add_type_combo.currentText())
         try:
@@ -1292,13 +1361,24 @@ class EditorWindow(QMainWindow):
                 zorder=30,
             )
         if self.current_rays is not None:
-            groups = {}
-            for ray in self.current_rays:
-                groups.setdefault(ray.source_index, []).append(ray)
-            for index, group in groups.items():
-                color = colors[index] if index < len(colors) else None
-                for path in plot_rays(group, view=view, ax=self.axes, color=color):
-                    projected_limits.extend(path)
+            key = (id(self.current_rays), view)
+            if getattr(self, "_segment_cache", (None,))[0] != key:
+                self._segment_cache = (key, ray_segments(self.current_rays, view))
+            segments = self._segment_cache[1]
+            if segments is not None:
+                for index, (seg, level, escaped) in segments.items():
+                    color = colors[index] if index < len(colors) else None
+                    plot_segments(seg, level, escaped, ax=self.axes, color=color)
+                    if len(seg):
+                        projected_limits.extend(seg.reshape(-1, 2))
+            else:
+                groups = {}
+                for ray in self.current_rays:
+                    groups.setdefault(ray.source_index, []).append(ray)
+                for index, group in groups.items():
+                    color = colors[index] if index < len(colors) else None
+                    for path in plot_rays(group, view=view, ax=self.axes, color=color):
+                        projected_limits.extend(path)
 
         self.axes.grid(True)
         self.axes.set_aspect("equal", adjustable="datalim")

@@ -15,6 +15,10 @@ incoming field (``(I - 2nn)E``) times the coefficients, and the transmitted
 field keeps its s and p components. On total internal reflection, the s and
 p components get the Fresnel phases (|r| = 1), whatever the coating.
 
+Spectral coating (optional, ``coating``: a name from
+:mod:`.coatings`): ``Rs, Rp, Ts, Tp`` are then read at each ray's wavelength
+from measured or catalogue curves, instead of the constant ``R`` and ``T``.
+
 Metal coating (optional, :class:`Mirror`, :class:`CircularMirror`,
 :class:`~rays.core.optics.corner_cube.CornerCube`): when the complex index
 ``coating_n + i·coating_k`` of the metal is given, the reflection
@@ -145,6 +149,23 @@ class Interface(SurfaceElement, abstract=True):
         self.metal_index = None if metal_index is None else complex(metal_index)
         #: Set by an OpticalVolume when this interface is one of its faces.
         self.parent_volume = None
+        #: Spectral coating (:class:`~.coatings.Coating`) and its name; when
+        #: set, it replaces ``Rs, Rp, Ts, Tp`` at each ray's wavelength.
+        self.spectral_coating = None
+        self.coating = ""
+
+    def set_coating(self, coating):
+        """Use a spectral :class:`~.coatings.Coating` (or a coating name;
+        None or "" keeps the constant coefficients)."""
+        if isinstance(coating, str):
+            from .coatings import get_coating
+
+            self.coating = coating
+            coating = get_coating(coating) if coating else None
+        else:
+            self.coating = "" if coating is None else coating.name
+        self.spectral_coating = coating
+        return self
 
     # ------------------------------------------------------------------
 
@@ -198,16 +219,20 @@ class Interface(SurfaceElement, abstract=True):
         e_s = np.einsum("ij,ij->i", field, s_hat)
         e_p = np.einsum("ij,ij->i", field, p_in)
 
-        Rs, Rp, Ts, Tp = self.coefficients
-        if Ts > 0 or Tp > 0:
+        if self.spectral_coating is not None:
+            Rs, Rp, Ts, Tp = self.spectral_coating.coefficients(wavelengths)
+        else:
+            Rs, Rp, Ts, Tp = (np.full(len(go), c) for c in self.coefficients)
+        can_transmit = bool(np.any(Ts > 0) or np.any(Tp > 0))
+        if can_transmit:
             transmitted_directions, tir = refract(directions, normals, n_in / n_out)
         else:
             tir = np.zeros(len(go), dtype=bool)
 
         # Reflection coefficients (amplitude) of the s and p components.
         phase = np.exp(1j * self.phase_reflection)
-        r_s = np.full(len(go), np.sqrt(Rs) * phase)
-        r_p = np.full(len(go), np.sqrt(Rp) * phase)
+        r_s = np.sqrt(Rs) * phase
+        r_p = np.sqrt(Rp) * phase
         if self.metal_index is not None:
             r_s, r_p = fresnel_metal(cos_i, n_in, self.metal_index)
         if tir.any():
@@ -235,7 +260,7 @@ class Interface(SurfaceElement, abstract=True):
             children.append(child)
 
         transmitted = np.zeros(len(go), dtype=bool)
-        if Ts > 0 or Tp > 0:
+        if can_transmit:
             p_out = np.cross(s_hat, transmitted_directions)
             transmitted_field = (np.sqrt(Ts) * e_s)[:, None] * s_hat + (
                 np.sqrt(Tp) * e_p
@@ -297,12 +322,14 @@ class OpticalInterface(Interface):
         T: float = 1.0,
         phase_reflection: float = DEFAULT_PHASE_REFLECTION,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.width = float(width)
         self.height = float(height)
         self.aperture = RectangularAperture(self.width, self.height)
         self._init_interface(material1, material2, R, T, phase_reflection)
+        self.set_coating(coating)
 
 
 class CircularOpticalInterface(Interface):
@@ -325,6 +352,7 @@ class CircularOpticalInterface(Interface):
         T: float = 1.0,
         phase_reflection: float = DEFAULT_PHASE_REFLECTION,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
@@ -336,6 +364,7 @@ class CircularOpticalInterface(Interface):
         self.surface = make_surface(self.transform, self.radius)
         self.aperture = CircularAperture(self.diameter)
         self._init_interface(material1, material2, R, T, phase_reflection)
+        self.set_coating(coating)
 
 
 def _metal_index(coating_n: float, coating_k: float):
@@ -366,6 +395,7 @@ class Mirror(Interface):
         coating_n: float = 0.0,
         coating_k: float = 0.0,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.width = float(width)
@@ -376,6 +406,7 @@ class Mirror(Interface):
             metal_index=_metal_index(coating_n, coating_k),
         )
         self.coating_n, self.coating_k = float(coating_n), float(coating_k)
+        self.set_coating(coating)
 
 
 class CircularMirror(Interface):
@@ -397,6 +428,7 @@ class CircularMirror(Interface):
         coating_n: float = 0.0,
         coating_k: float = 0.0,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
@@ -412,6 +444,7 @@ class CircularMirror(Interface):
             metal_index=_metal_index(coating_n, coating_k),
         )
         self.coating_n, self.coating_k = float(coating_n), float(coating_k)
+        self.set_coating(coating)
 
 
 class BeamSplitter(Interface):
@@ -427,12 +460,14 @@ class BeamSplitter(Interface):
         R: float = 0.5,
         T: float = 0.5,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.width = float(width)
         self.height = float(height)
         self.aperture = RectangularAperture(self.width, self.height)
         self._init_interface(AIR, AIR, R, T, DEFAULT_PHASE_REFLECTION)
+        self.set_coating(coating)
 
 
 class CircularBeamSplitter(Interface):
@@ -447,8 +482,10 @@ class CircularBeamSplitter(Interface):
         R: float = 0.5,
         T: float = 0.5,
         wavefront_error=None,
+        coating: str = "",
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
         self.aperture = CircularAperture(self.diameter)
         self._init_interface(AIR, AIR, R, T, DEFAULT_PHASE_REFLECTION)
+        self.set_coating(coating)

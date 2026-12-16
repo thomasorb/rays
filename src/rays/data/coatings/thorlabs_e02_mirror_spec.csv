@@ -1,0 +1,6 @@
+# name: Thorlabs E02 dielectric mirror (400-750 nm, spec)
+# source: Thorlabs specification (BB05-E02, cart 2026-10-19): Ravg > 99 % for 400-750 nm, 0-45 deg AOI
+# notes: specification band only; values outside 400-750 nm are not known (edge values kept)
+wavelength_nm, Rs, Rp, Ts, Tp
+400, 0.99, 0.99, 0.0, 0.0
+750, 0.99, 0.99, 0.0, 0.0

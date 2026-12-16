@@ -114,7 +114,11 @@ class OpticalVolume(Component, abstract=True):
 
 
 class PlateBeamSplitter(OpticalVolume):
-    """Rectangular thick beam splitter; the front face carries the coating."""
+    """
+    Rectangular thick beam splitter; the front face carries the coating.
+    ``coating``, ``back_coating``: spectral coatings of the faces (names from
+    :mod:`.coatings`), used instead of ``R, T`` and ``back_R, back_T``.
+    """
 
     def __init__(
         self,
@@ -130,6 +134,8 @@ class PlateBeamSplitter(OpticalVolume):
         T: float = 0.5,
         back_R: float = 0.0,
         back_T: float = 1.0,
+        coating: str = "",
+        back_coating: str = "",
     ):
         self._init_pose(name, position, rotation, thickness)
         _check_coefficients(back_R, back_T, "back_")
@@ -149,6 +155,9 @@ class PlateBeamSplitter(OpticalVolume):
             width=width, height=height, material1=material, material2=AIR,
             R=back_R, T=back_T,
         )
+        self.coating, self.back_coating = coating, back_coating
+        self.front.set_coating(coating)
+        self.back.set_coating(back_coating)
         self._register_faces()
 
 
@@ -168,6 +177,8 @@ class Window(OpticalVolume):
         front_T: float = 1.0,
         back_R: float = 0.0,
         back_T: float = 1.0,
+        coating: str = "",
+        back_coating: str = "",
     ):
         self._init_pose(name, position, rotation, thickness)
         self.width, self.height = float(width), float(height)
@@ -186,6 +197,9 @@ class Window(OpticalVolume):
             width=width, height=height, material1=material, material2=AIR,
             R=back_R, T=back_T,
         )
+        self.coating, self.back_coating = coating, back_coating
+        self.front.set_coating(coating)
+        self.back.set_coating(back_coating)
         self._register_faces()
 
 
@@ -214,6 +228,8 @@ class CircularPlateBeamSplitter(OpticalVolume):
         T: float = 0.5,
         back_R: float = 0.0,
         back_T: float = 1.0,
+        coating: str = "",
+        back_coating: str = "",
     ):
         self._init_pose(name, position, rotation, thickness)
         _check_coefficients(back_R, back_T, "back_")
@@ -233,4 +249,7 @@ class CircularPlateBeamSplitter(OpticalVolume):
             diameter=diameter, material1=material, material2=AIR,
             R=back_R, T=back_T,
         )
+        self.coating, self.back_coating = coating, back_coating
+        self.front.set_coating(coating)
+        self.back.set_coating(back_coating)
         self._register_faces()

@@ -21,7 +21,8 @@ class Lens(OpticalVolume):
     A biconvex lens has ``radius1 > 0`` and ``radius2 < 0``; a plano-convex
     lens with its flat side towards the light has ``radius1 = 0`` and
     ``radius2 < 0``. ``thickness`` is the centre thickness; ``front_R`` and
-    ``back_R`` are the reflectances of the (coated) faces.
+    ``back_R`` are the reflectances of the (coated) faces, or ``coating`` a
+    spectral coating of both faces (see :mod:`.coatings`).
     """
 
     def __init__(
@@ -36,6 +37,7 @@ class Lens(OpticalVolume):
         material: Material = BK7(),
         front_R: float = 0.0,
         back_R: float = 0.0,
+        coating: str = "",
     ):
         self._init_pose(name, position, rotation, thickness)
         self.radius1, self.radius2 = float(radius1), float(radius2)
@@ -59,6 +61,10 @@ class Lens(OpticalVolume):
                 f"Edge thickness is {self.edge_thickness:.3f} mm: increase the "
                 "thickness or the radii, or reduce the diameter."
             )
+        #: Spectral AR coating of both faces (name, "" = front_R/back_R).
+        self.coating = coating
+        self.front.set_coating(coating)
+        self.back.set_coating(coating)
         self._register_faces()
 
     @property

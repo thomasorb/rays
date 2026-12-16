@@ -20,7 +20,9 @@ from .base import SurfaceElement
 
 
 class Detector(SurfaceElement):
-    """Rectangular detector; it absorbs every ray that reaches it."""
+    """Rectangular detector; it absorbs every ray that reaches it.
+    ``response``: optional spectral response (e.g. a Si photodiode), which
+    weights the recorded intensities by wavelength."""
 
     def __init__(
         self,
@@ -29,8 +31,18 @@ class Detector(SurfaceElement):
         rotation=None,
         width: float = 25.0,
         height: float = 25.0,
+        response: str = "",
     ):
         super().__init__(name, position, rotation)
+        #: Spectral response (name from :mod:`.coatings`, "" = flat): the
+        #: recorded intensities are weighted by it.
+        self.response = response
+        if response:
+            from .coatings import get_response
+
+            self._response = get_response(response)
+        else:
+            self._response = None
         self.width = float(width)
         self.height = float(height)
         self.aperture = RectangularAperture(self.width, self.height)
@@ -44,14 +56,18 @@ class Detector(SurfaceElement):
     # ------------------------------------------------------------------
 
     def interact(self, rays: RayBatch) -> RayBatch:
+        field, field_vector = rays.field, rays.field_vector
+        if self._response is not None:
+            weight = np.sqrt(self._response(rays.wavelength))
+            field, field_vector = field * weight, field_vector * weight[:, None]
         self._chunks.append(
             (
                 rays.sample.copy(),
                 self.transform.world_to_local_point(rays.origin),
                 rays.opl.copy(),
-                rays.field,
+                field,
                 rays.node.copy(),
-                rays.field_vector,
+                field_vector,
             )
         )
         self._history = rays.context.history
