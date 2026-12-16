@@ -9,6 +9,7 @@ and the 3D view by :mod:`rays.viz3d` (pyvista and pyvistaqt, optional).
 from __future__ import annotations
 
 import io
+import sys
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import asdict
@@ -66,10 +67,22 @@ from .utils import (
 )
 from ..presets import PRESETS, classic_michelson
 from ..viz.views import VIEW_MAP, plot_component, plot_rays
-from . import theme
+from . import errors, theme
 from .fields import BoolField, ChoiceField, TextField
 
 VIEWS = ("xy", "xz", "yz", "3d")
+
+
+def _defer_delete(obj):
+    """Detach ``obj`` (a widget or a layout) and delete it once control is back
+    in the event loop, so that a widget is never deleted while one of its own
+    signals is still running."""
+    if obj is None:
+        return
+    if isinstance(obj, QWidget):
+        obj.hide()
+        obj.setParent(None)
+    obj.deleteLater()
 
 
 class EditorWindow(QMainWindow):
@@ -310,17 +323,26 @@ class EditorWindow(QMainWindow):
     def _error(self, title: str, message: str):
         QMessageBox.critical(self, title, message)
 
+    def _fail(self, title: str, message: str, exc: BaseException):
+        """Report a caught exception: full traceback on the terminal and in
+        the console, then the error dialog."""
+        errors.report(exc, title)
+        self._error(title, message)
+
     def _run_logged(self, action, success_message: str | None = None):
+        # Output goes to the terminal as it is printed and, once the action
+        # is over, to the console.
         buffer = io.StringIO()
+        out = errors.Tee(sys.__stdout__, buffer)
+        err = errors.Tee(sys.__stderr__, buffer)
         try:
-            with redirect_stdout(buffer), redirect_stderr(buffer):
+            with redirect_stdout(out), redirect_stderr(err):
                 result = action()
         except Exception as exc:
             output = buffer.getvalue().strip()
             if output:
                 self._log(output)
-            self._log(f"ERROR: {exc}")
-            self._error("Error", str(exc))
+            self._fail("Error", str(exc), exc)
             return None
         output = buffer.getvalue().strip()
         if output:
@@ -342,6 +364,11 @@ class EditorWindow(QMainWindow):
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
         self.panel_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        # The panel is often rebuilt from a signal of one of its own fields
+        # (Return in a line edit, Apply button, combo box change): deleting
+        # that field at once makes Qt use a freed widget when the signal
+        # returns (segfault). Take the old body out and delete it later.
+        _defer_delete(self.panel_scroll.takeWidget())
         self.panel_scroll.setWidget(body)
 
     def _add_subtitle(self, text: str):
@@ -485,7 +512,7 @@ class EditorWindow(QMainWindow):
             self.model.components[self.selected_index] = ComponentSpec.from_dict(old_state)
             self._rebuild_system()
             self._show_component_panel()
-            self._error("Invalid component parameters", f"Invalid component parameters: {exc}")
+            self._fail("Invalid component parameters", f"Invalid component parameters: {exc}", exc)
             return
         self._render_scene()
         self._show_component_panel()
@@ -563,7 +590,7 @@ class EditorWindow(QMainWindow):
             self.model.source = SourceSpec(**old_state)
             self._rebuild_system()
             self._show_trace_panel()
-            self._error("Invalid trace settings", f"Invalid trace settings: {exc}")
+            self._fail("Invalid trace settings", f"Invalid trace settings: {exc}", exc)
             return False
         self._render_scene()
         return True
@@ -679,7 +706,7 @@ class EditorWindow(QMainWindow):
             maximum = float(self.move_vars["maximum"].get())
             points = int(self.move_vars["points"].get())
         except ValueError as exc:
-            self._error("Error", f"Invalid scan settings: {exc}")
+            self._fail("Error", f"Invalid scan settings: {exc}", exc)
             return
         if points < 2:
             self._error("Error", "Number of points must be at least 2.")
@@ -764,7 +791,11 @@ class EditorWindow(QMainWindow):
         """One entry per setting of the core (tracing) and of the display."""
         old_layout = self.config_tab.layout()
         if old_layout is not None:
-            QWidget().setLayout(old_layout)  # reparent the old layout to drop it
+            # Called from the Apply button or a Return in a field of this
+            # panel: delete the old widgets later, not during their signal.
+            while old_layout.count():
+                _defer_delete(old_layout.takeAt(0).widget())
+            _defer_delete(old_layout)
         outer = QVBoxLayout(self.config_tab)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -801,13 +832,13 @@ class EditorWindow(QMainWindow):
             for name, (settings, field) in self.config_vars.items():
                 settings.update({name: field.get()})
         except Exception as exc:
-            self._error("Invalid value", str(exc))
+            self._fail("Invalid value", str(exc), exc)
             return
         try:
             for name, (settings, _) in self.config_vars.items():
                 set_setting(name, getattr(settings, name))
         except Exception as exc:
-            self._error("Save error", str(exc))
+            self._fail("Save error", str(exc), exc)
             return
         self._log("Configuration saved.")
         self._build_config_panel()
@@ -848,7 +879,7 @@ class EditorWindow(QMainWindow):
             self.model.components.pop()
             self.selected_index = None
             self._rebuild_system()
-            self._error("Invalid component parameters", f"Invalid component parameters: {exc}")
+            self._fail("Invalid component parameters", f"Invalid component parameters: {exc}", exc)
             return
         self._show_component_panel()
         self._render_scene()
@@ -867,7 +898,7 @@ class EditorWindow(QMainWindow):
             self.model.components.insert(removed_index, removed)
             self.selected_index = removed_index
             self._rebuild_system()
-            self._error("Invalid component removal", f"Invalid component removal: {exc}")
+            self._fail("Invalid component removal", f"Invalid component removal: {exc}", exc)
             return
         self._show_component_panel()
         self._render_scene()
@@ -1169,6 +1200,7 @@ class EditorWindow(QMainWindow):
             spec.rotation_deg = previous_rotation
             self._rebuild_system()
             self._log(f"Drag update rejected: {exc}")
+            errors.report(exc, "drag update rejected")
             return
         if self.panel_mode == "component":
             self._update_component_vars_from_spec(spec)
@@ -1230,6 +1262,7 @@ class EditorWindow(QMainWindow):
             self.restoreGeometry(QByteArray.fromBase64(geometry.encode()))
 
     def closeEvent(self, event):
+        errors.set_console(None)
         try:
             set_setting("last_view", self.view_2d)
             set_setting(

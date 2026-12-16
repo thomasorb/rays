@@ -153,3 +153,38 @@ def test_theme_switch_is_saved(window):
     window._set_view("xy")
     window._set_theme("dark")
     assert window.theme is theme.DARK
+
+
+def test_return_in_panel_field_does_not_crash(window, tmp_path):
+    """Return in a field rebuilds the panel that holds it; the field used to be
+    deleted during its own signal (segfault, e.g. flipping a lens radius)."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+
+    window.add_type_combo.setCurrentText("Lens")
+    window._add_component()
+    for value in ("-50", "50", "-50"):
+        field = window.component_vars["radius1"]
+        field.widget.setText(value)
+        QTest.keyClick(field.widget, Qt.Key.Key_Return)
+        QApplication.processEvents()
+        spec = window.model.components[window.selected_index]
+        assert spec.params["radius1"] == float(value)
+    # Same for the configuration panel, rebuilt by its own Return.
+    field = next(f for _, f in window.config_vars.values() if f.widget.metaObject().className() == "QLineEdit")
+    QTest.keyClick(field.widget, Qt.Key.Key_Return)
+    QApplication.processEvents()
+
+
+def test_unhandled_exception_is_printed(capfd):
+    from rays.gui import errors
+
+    seen = []
+    errors.set_console(seen.append)
+    try:
+        errors.report(ValueError("boom"), "test")
+    finally:
+        errors.set_console(None)
+    assert "ValueError: boom" in capfd.readouterr().err
+    assert "ValueError: boom" in seen[0]

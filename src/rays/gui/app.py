@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QApplication
 
 from ..core.layout import Layout
 from .settings import apply_stored_settings, get_setting, set_last_directory, set_setting
-from . import theme
+from . import errors, theme
 from .window import EditorWindow
 
 
@@ -53,9 +53,11 @@ def launch_optical_editor(model: Layout | None = None, path=None, view: str | No
         set_setting("last_architecture", path)
         set_last_directory(Path(path).parent)
 
+    errors.install()
     apply_stored_settings()
     app = application()
     window = EditorWindow(model=model, path=path)
+    errors.set_console(window._log)
     window.restore_geometry()
     window.show()
     if view is not None:
