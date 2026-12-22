@@ -22,7 +22,10 @@ class Lens(OpticalVolume):
     lens with its flat side towards the light has ``radius1 = 0`` and
     ``radius2 < 0``. ``thickness`` is the centre thickness; ``front_R`` and
     ``back_R`` are the reflectances of the (coated) faces, or ``coating`` a
-    spectral coating of both faces (see :mod:`.coatings`).
+    spectral coating of both faces (see :mod:`.coatings`). ``conic1`` and
+    ``conic2`` are the conic constants of the faces (0: sphere);
+    ``diameter2`` is the diameter of the back face when it differs from the
+    front one (0: same).
     """
 
     def __init__(
@@ -38,22 +41,27 @@ class Lens(OpticalVolume):
         front_R: float = 0.0,
         back_R: float = 0.0,
         coating: str = "",
+        conic1: float = 0.0,
+        conic2: float = 0.0,
+        diameter2: float = 0.0,
     ):
         self._init_pose(name, position, rotation, thickness)
         self.radius1, self.radius2 = float(radius1), float(radius2)
+        self.conic1, self.conic2 = float(conic1), float(conic2)
         self.diameter = float(diameter)
+        self.diameter2 = float(diameter2)
         self.material = material
         self.front_R, self.back_R = float(front_R), float(back_R)
         self.front = CircularOpticalInterface(
             name=f"{name}.front", position=self.position, rotation=self.rotation,
-            diameter=diameter, radius=radius1, material1=AIR, material2=material,
+            diameter=diameter, radius=radius1, conic=conic1, material1=AIR, material2=material,
             R=front_R, T=1.0 - front_R,
         )
         self.back = CircularOpticalInterface(
             name=f"{name}.back",
             position=self.position + self.thickness * self.transform.normal,
             rotation=self.rotation,
-            diameter=diameter, radius=radius2, material1=material, material2=AIR,
+            diameter=diameter2 or diameter, radius=radius2, conic=conic2, material1=material, material2=AIR,
             R=back_R, T=1.0 - back_R,
         )
         if self.edge_thickness <= 0:
@@ -69,9 +77,10 @@ class Lens(OpticalVolume):
 
     @property
     def edge_thickness(self) -> float:
-        rim = self.diameter / 2
         return float(
-            self.thickness - self.front.surface.sag(rim, 0) + self.back.surface.sag(rim, 0)
+            self.thickness
+            - self.front.surface.sag(self.front.diameter / 2, 0)
+            + self.back.surface.sag(self.back.diameter / 2, 0)
         )
 
     def focal_length(self, wavelength: float = 632.8e-9) -> float:
@@ -89,7 +98,7 @@ class Lens(OpticalVolume):
         return (
             (self.front.surface.side(points) >= -epsilon)
             & (self.back.surface.side(points) <= epsilon)
-            & (radial <= self.diameter / 2 + epsilon)
+            & (radial <= max(self.front.diameter, self.back.diameter) / 2 + epsilon)
         )
 
     def outlines(self):

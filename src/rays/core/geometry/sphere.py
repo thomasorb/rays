@@ -60,10 +60,13 @@ class SphericalSurface:
         return local[..., 2] - self.sag(local[..., 0], local[..., 1])
 
 
-def make_surface(transform: Transform, radius: float):
-    """Plane for ``radius == 0`` (flat), sphere otherwise."""
+def make_surface(transform: Transform, radius: float, conic: float = 0.0):
+    """Plane for ``radius == 0`` (flat), sphere, or conic when ``conic != 0``."""
+    from .conic import ConicSurface
     from .plane import Plane
 
     if radius == 0:
         return Plane(transform)
+    if conic != 0:
+        return ConicSurface(transform, radius, conic)
     return SphericalSurface(transform, radius)

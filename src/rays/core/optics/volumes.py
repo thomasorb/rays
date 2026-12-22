@@ -212,6 +212,44 @@ class Compensator(Window):
 # ======================================================================
 
 
+class CircularWindow(OpticalVolume):
+    """Circular plane-parallel plate (detector window, round compensator...)."""
+
+    def __init__(
+        self,
+        name=None,
+        position=None,
+        rotation=None,
+        thickness: float = 5.0,
+        diameter: float = 25.0,
+        material: Material = BK7(),
+        front_R: float = 0.0,
+        front_T: float = 1.0,
+        back_R: float = 0.0,
+        back_T: float = 1.0,
+        coating: str = "",
+        back_coating: str = "",
+    ):
+        self._init_pose(name, position, rotation, thickness)
+        self.diameter = float(diameter)
+        self.material = material
+        self.front_R, self.front_T = float(front_R), float(front_T)
+        self.back_R, self.back_T = float(back_R), float(back_T)
+        self.front = CircularOpticalInterface(
+            name=f"{name}.front", position=self.position, rotation=self.rotation,
+            diameter=diameter, material1=AIR, material2=material, R=front_R, T=front_T,
+        )
+        back_position, back_rotation = self._back_pose(0.0)
+        self.back = CircularOpticalInterface(
+            name=f"{name}.back", position=back_position, rotation=back_rotation,
+            diameter=diameter, material1=material, material2=AIR, R=back_R, T=back_T,
+        )
+        self.coating, self.back_coating = coating, back_coating
+        self.front.set_coating(coating)
+        self.back.set_coating(back_coating)
+        self._register_faces()
+
+
 class CircularPlateBeamSplitter(OpticalVolume):
     """Circular thick beam splitter; the front face carries the coating."""
 

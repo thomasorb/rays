@@ -262,3 +262,64 @@ class FiberSource(_Polarized):
         ax, ay = disc(np.tan(self.half_field))
         directions = self.direction + ax[:, None] * u + ay[:, None] * v
         return self._make_batch(origins, 1.0 / np.sqrt(self.n_rays), directions)
+
+
+class ConeSource(_Polarized):
+    """
+    Beam converging to a point (a star focused by a telescope), or diverging
+    from one. Rays start on a disc of ``radius`` (mm) centred on ``position``,
+    uniformly distributed, and all cross the point ``focus_distance`` mm
+    ahead along ``direction`` (negative: they come from a point behind).
+    ``obscuration`` (0 to 1) is the diameter of the central obscuration as a
+    fraction of the beam's; no ray starts in it. The total intensity is 1.
+    """
+
+    def __init__(
+        self,
+        position,
+        direction,
+        wavelength=632.8e-9,
+        radius=5.0,
+        focus_distance: float = 100.0,
+        obscuration: float = 0.0,
+        n_rays: int = 64,
+        seed: int | None = None,
+        polarization_deg=0.0,
+        ellipticity_deg=0.0,
+        polarized=True,
+        spectrum: Spectrum | None = None,
+        n_wavelengths: int = 64,
+        spectral_sampling: str = "grid",
+    ):
+        if focus_distance == 0:
+            raise ValueError("Cone: the focus distance cannot be zero.")
+        if not 0 <= obscuration < 1:
+            raise ValueError("Cone: the obscuration must be in [0, 1).")
+        if n_rays < 1:
+            raise ValueError("n_rays must be at least 1.")
+        self.position = np.asarray(position, dtype=float)
+        self.direction = _unit(direction)
+        self.wavelength = float(wavelength)
+        self.radius = float(radius)
+        self.focus_distance = float(focus_distance)
+        self.obscuration = float(obscuration)
+        self.n_rays = int(n_rays)
+        self.seed = seed
+        self._init_polarization(polarization_deg, ellipticity_deg, polarized)
+        self._init_spectrum(spectrum, n_wavelengths, spectral_sampling, seed)
+
+    @property
+    def focus(self) -> np.ndarray:
+        """The point every ray (or its extension) goes through."""
+        return self.position + self.focus_distance * self.direction
+
+    def emit(self) -> RayBatch:
+        rng = np.random.default_rng(self.seed)
+        u, v = transverse_basis(self.direction)
+        r, theta = rng.random((self.n_rays, 2)).T
+        inner = self.obscuration**2
+        r = self.radius * np.sqrt(inner + (1 - inner) * r)
+        theta = 2.0 * np.pi * theta
+        offsets = (r * np.cos(theta))[:, None] * u + (r * np.sin(theta))[:, None] * v
+        directions = np.sign(self.focus_distance) * (self.focus_distance * self.direction - offsets)
+        return self._make_batch(self.position + offsets, 1.0 / np.sqrt(self.n_rays), directions)

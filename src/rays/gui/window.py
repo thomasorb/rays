@@ -67,6 +67,7 @@ from .utils import (
     _screen_rotation_axis,
     _snap_drag_coordinate,
 )
+from ..core.zemax import read_zmx
 from ..presets import PRESETS, classic_michelson
 from ..viz.style import source_color
 from ..viz.views import (
@@ -630,7 +631,7 @@ class EditorWindow(QMainWindow):
             self._add_buttons(("Apply preset", self._apply_source_preset))
         self.trace_vars["name"] = self._add_entry("Name", source.name, "str")
         self.trace_vars["kind"] = self._add_combobox(
-            "Source type", source.kind, ["single", "bundle", "fiber"],
+            "Source type", source.kind, ["single", "bundle", "cone", "fiber"],
             # Other fields for a fibre: apply, then rebuild the panel.
             callback=lambda: self._apply_trace_settings() and self._show_trace_panel(),
         )
@@ -653,6 +654,13 @@ class EditorWindow(QMainWindow):
         else:
             self.trace_vars["radius"] = self._add_entry(
                 "Bundle radius [mm]", float(source.radius)
+            )
+        if source.kind == "cone":
+            self.trace_vars["focus_distance"] = self._add_entry(
+                "Focus distance [mm] (< 0: diverging)", float(source.focus_distance)
+            )
+            self.trace_vars["obscuration"] = self._add_entry(
+                "Central obscuration (diameter ratio)", float(source.obscuration)
             )
         self.trace_vars["n_rays"] = self._add_entry("Number of rays", int(source.n_rays), "int")
         # Empty seed: new random bundle at every trace.
@@ -776,7 +784,7 @@ class EditorWindow(QMainWindow):
             ]
             self._read_spectrum_fields(source)
             source.color = self.trace_vars["color"].get()
-            for name in ("radius", "core_diameter", "na", "collimator_f"):
+            for name in ("radius", "core_diameter", "na", "collimator_f", "focus_distance", "obscuration"):
                 if name in self.trace_vars:
                     setattr(source, name, float(self.trace_vars[name].get()))
             source.n_rays = int(self.trace_vars["n_rays"].get())
@@ -1231,12 +1239,18 @@ class EditorWindow(QMainWindow):
         if not path:
             path, _ = QFileDialog.getOpenFileName(
                 self, "Load architecture", get_dialog_directory(self.current_file),
-                "JSON files (*.json)",
+                "Layouts (*.json);;Zemax files (*.zmx *.ZMX)",
             )
         if not path:
             return
 
         def action():
+            if Path(path).suffix.lower() == ".zmx":
+                model = read_zmx(path).to_layout()
+                model.build_system()
+                set_last_directory(Path(path).parent)
+                self._set_model(model)  # no path: never save over the Zemax file
+                return
             model = Layout.load_json(path)
             model.build_system()
             set_setting("last_architecture", str(path))
@@ -1249,9 +1263,12 @@ class EditorWindow(QMainWindow):
         self._set_model(Layout(), message="Created new architecture.")
 
     def _new_from_preset(self, preset_name: str):
-        self._set_model(
-            PRESETS[preset_name](), message=f"Created new architecture from preset {preset_name}."
-        )
+        try:
+            model = PRESETS[preset_name]()
+        except FileNotFoundError as exc:  # design files not distributed with rays
+            self._fail("Preset not available", str(exc), exc)
+            return
+        self._set_model(model, message=f"Created new architecture from preset {preset_name}.")
 
     # ==================================================================
     # Views

@@ -36,7 +36,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..config import config
-from ..geometry import CircularAperture, RectangularAperture, make_surface
+from ..geometry import AnnularAperture, CircularAperture, RectangularAperture, make_surface
 from ..materials import AIR, BK7, Material
 from ..tracing.batch import LABEL_REFLECTED, LABEL_TRANSMITTED, RayBatch, polarization_basis
 from .base import SurfaceElement
@@ -337,6 +337,7 @@ class CircularOpticalInterface(Interface):
     Circular interface between two materials, with coating R and T.
     ``radius`` is the radius of curvature (mm, 0: flat); positive when the
     centre of curvature is on the local +z side (convex for light going +z).
+    ``conic``: conic constant (0: sphere).
     """
 
     def __init__(
@@ -353,18 +354,27 @@ class CircularOpticalInterface(Interface):
         phase_reflection: float = DEFAULT_PHASE_REFLECTION,
         wavefront_error=None,
         coating: str = "",
+        conic: float = 0.0,
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
         self.radius = float(radius)
-        if self.radius != 0 and abs(self.radius) < self.diameter / 2:
-            raise ValueError(
-                f"|radius| ({abs(self.radius)}) must be at least half the diameter."
-            )
-        self.surface = make_surface(self.transform, self.radius)
+        self.conic = float(conic)
+        _check_curvature(self.radius, self.conic, self.diameter)
+        self.surface = make_surface(self.transform, self.radius, self.conic)
         self.aperture = CircularAperture(self.diameter)
         self._init_interface(material1, material2, R, T, phase_reflection)
         self.set_coating(coating)
+
+
+def _check_curvature(radius: float, conic: float, diameter: float):
+    """The surface must exist up to the rim."""
+    if radius != 0 and (1.0 + conic) * (diameter / 2 / radius) ** 2 > 1.0:
+        raise ValueError(
+            f"|radius| ({abs(radius)}) must be at least half the diameter."
+            if conic == 0 else
+            f"No surface at the rim for radius {radius}, conic {conic}, diameter {diameter}."
+        )
 
 
 def _metal_index(coating_n: float, coating_k: float):
@@ -414,7 +424,9 @@ class CircularMirror(Interface):
     Circular mirror in air, reflectance ``R``. ``radius`` is the radius of
     curvature (mm, 0: flat). The centre of curvature is at local (0, 0, radius):
     for light arriving along +z, radius < 0 is concave (focusing) and
-    radius > 0 convex.
+    radius > 0 convex. ``conic`` is the conic constant (0: sphere, -1:
+    paraboloid). ``hole_diameter``: central hole, e.g. in the primary mirror
+    of a Cassegrain telescope (0: none).
     """
 
     def __init__(
@@ -429,22 +441,33 @@ class CircularMirror(Interface):
         coating_k: float = 0.0,
         wavefront_error=None,
         coating: str = "",
+        conic: float = 0.0,
+        hole_diameter: float = 0.0,
     ):
         super().__init__(name, position, rotation, wavefront_error)
         self.diameter = float(diameter)
         self.radius = float(radius)
-        if self.radius != 0 and abs(self.radius) < self.diameter / 2:
-            raise ValueError(
-                f"|radius| ({abs(self.radius)}) must be at least half the diameter."
-            )
-        self.surface = make_surface(self.transform, self.radius)
-        self.aperture = CircularAperture(self.diameter)
+        self.conic = float(conic)
+        _check_curvature(self.radius, self.conic, self.diameter)
+        self.surface = make_surface(self.transform, self.radius, self.conic)
+        self.hole_diameter = float(hole_diameter)
+        if not 0 <= self.hole_diameter < self.diameter:
+            raise ValueError("The hole must be smaller than the mirror.")
+        self.aperture = (
+            AnnularAperture(self.hole_diameter, self.diameter)
+            if self.hole_diameter else CircularAperture(self.diameter)
+        )
         self._init_interface(
             AIR, AIR, R, 0.0, DEFAULT_PHASE_REFLECTION,
             metal_index=_metal_index(coating_n, coating_k),
         )
         self.coating_n, self.coating_k = float(coating_n), float(coating_k)
         self.set_coating(coating)
+
+    def outlines(self):
+        if not self.hole_diameter:
+            return super().outlines()
+        return [*super().outlines(), self._lift(self.aperture.inner.outline())]
 
 
 class BeamSplitter(Interface):

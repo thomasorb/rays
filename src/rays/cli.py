@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import unicodedata
 from pathlib import Path
 
 from . import __version__
@@ -19,7 +20,8 @@ VIEWS = ("xy", "xz", "yz", "3d")
 
 def preset_slug(name: str) -> str:
     """Short command-line name of a preset: "Corner-cube Michelson" -> "corner-cube"."""
-    return name.lower().replace(" michelson", "").replace(" ", "-")
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return ascii_name.lower().replace(" michelson", "").replace(" ", "-")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Coherent ray tracer of planar interferometers. "
         "Opens the layout editor on FILE, or on the last edited file.",
     )
-    parser.add_argument("file", nargs="?", type=Path, help="layout file (.json) to open")
+    parser.add_argument("file", nargs="?", type=Path, help="layout (.json) or sequential Zemax file (.zmx) to open")
     start = parser.add_mutually_exclusive_group()
     start.add_argument(
         "-p", "--preset", choices=slugs, help="start from a preset layout instead of a file"
@@ -73,13 +75,21 @@ def load_layout(args, parser):
         parser.error("give either a FILE or --preset/--new, not both")
     if args.preset:
         presets = {preset_slug(name): factory for name, factory in PRESETS.items()}
-        return presets[args.preset](), None
+        try:
+            return presets[args.preset](), None
+        except FileNotFoundError as exc:  # design files not distributed with rays
+            parser.error(str(exc))
     if args.new:
         return classic_michelson(), None
     if args.file is not None:
         if not args.file.exists():
             parser.error(f"{args.file}: no such file")
         try:
+            if args.file.suffix.lower() == ".zmx":
+                from .core.zemax import read_zmx
+
+                # No path: saving must not overwrite the Zemax file.
+                return read_zmx(args.file).to_layout(), None
             return Layout.load_json(args.file), args.file
         except Exception as exc:
             parser.error(f"{args.file}: cannot read layout ({exc})")
@@ -96,7 +106,10 @@ def _apply_source_options(source, args, parser):
     if args.rays is not None:
         if args.rays < 1:
             parser.error("--rays must be at least 1")
-        source.kind = "single" if args.rays == 1 else "bundle"
+        if args.rays == 1:
+            source.kind = "single"
+        elif source.kind == "single":
+            source.kind = "bundle"
         source.n_rays = args.rays
     if args.seed is not None:
         source.seed = args.seed
@@ -134,7 +147,7 @@ def main(argv=None) -> int:
         if layout is None:
             parser.error("--report needs a FILE, --preset or --new")
         apply_source_options(layout, args, parser)
-        report(layout, str(path or args.preset or "default layout"))
+        report(layout, str(path or args.file or args.preset or "default layout"))
         return 0
 
     from .gui import launch_optical_editor

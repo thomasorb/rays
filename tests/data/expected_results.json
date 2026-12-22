@@ -75,6 +75,34 @@
    "visibility": 1.0
   }
  },
+ "preset:TH\u00c9S\u00c9E": {
+  "CAM1": {
+   "hits": 652,
+   "intensity": 1.1893264182490567e-16,
+   "power": 0.4075000000000014,
+   "visibility": 7.839108161741945e-09
+  },
+  "CAM2": {
+   "hits": 652,
+   "intensity": 0.8150000000000028,
+   "power": 0.4075000000000014,
+   "visibility": 0.9999999999999998
+  }
+ },
+ "preset:TH\u00c9S\u00c9E without telescope": {
+  "CAM1": {
+   "hits": 800,
+   "intensity": 7.042977371674819e-18,
+   "power": 0.5000000000000016,
+   "visibility": 1.769513202387744e-09
+  },
+  "CAM2": {
+   "hits": 800,
+   "intensity": 1.0000000000000036,
+   "power": 0.5000000000000017,
+   "visibility": 1.0
+  }
+ },
  "temp.json": {
   "DET1": {
    "hits": 31,

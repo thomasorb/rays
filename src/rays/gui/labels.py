@@ -15,6 +15,7 @@ from ..core.materials import CUSTOM, material_from_name
 #: Parameters whose value is a length in mm.
 _LENGTH_PARAMETERS = {
     "width", "height", "thickness", "diameter", "outer_diameter", "aperture", "size",
+    "hole_diameter",
 }
 
 #: Explicit labels for a few common parameter names.
@@ -31,6 +32,10 @@ _LABELS = {
     "radius": "Radius of curvature [mm] (0: flat)",
     "radius1": "Front radius [mm] (0: flat)",
     "radius2": "Back radius [mm] (0: flat)",
+    "conic": "Conic constant (0: sphere)",
+    "conic1": "Front conic constant (0: sphere)",
+    "conic2": "Back conic constant (0: sphere)",
+    "diameter2": "Back diameter [mm] (0: same as front)",
     "retardance": "Retardance [waves]",
     "design_wavelength_nm": "Design wavelength [nm]",
     "face_R": "Face reflectance",

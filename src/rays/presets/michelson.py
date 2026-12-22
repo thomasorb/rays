@@ -101,10 +101,3 @@ def corner_cube_michelson(
         "CornerCube", "CC2", [arm_length, 0, 0], [0, 0, 0], aperture=cube_aperture,
     )
     return layout
-
-
-#: Presets offered by the editor's "New from preset" menu.
-PRESETS = {
-    "Classic Michelson": classic_michelson,
-    "Corner-cube Michelson": corner_cube_michelson,
-}

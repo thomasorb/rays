@@ -27,7 +27,9 @@ def test_bad_arguments_exit_with_a_message():
 def test_preset_names_match_the_presets():
     from rays.presets import PRESETS
 
-    assert sorted(cli.preset_slug(name) for name in PRESETS) == ["classic", "corner-cube"]
+    assert sorted(cli.preset_slug(name) for name in PRESETS) == [
+        "classic", "corner-cube", "thesee", "thesee-without-telescope",
+    ]
 
 
 @pytest.fixture

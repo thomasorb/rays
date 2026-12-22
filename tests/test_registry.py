@@ -15,6 +15,8 @@ EXPECTED = {
     "CircularBeamSplitter",
     "CircularOpticalInterface",
     "CircularPlateBeamSplitter",
+    "CircularWindow",
+    "Obscuration",
     "Compensator",
     "CornerCube",
     "Detector",

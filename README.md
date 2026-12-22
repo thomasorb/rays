@@ -78,7 +78,8 @@ arguments as `rays`.
 ```bash
 rays                          # editor on the last edited file
 rays design.json              # editor on design.json (remembered for next time)
-rays -p corner-cube           # start from a preset (classic, corner-cube)
+rays -p corner-cube           # start from a preset (classic, corner-cube, thesee, thesee-without-telescope)
+rays lens.zmx                 # import a sequential Zemax file
 rays -n                       # start from the default layout
 rays design.json -v xy -t     # open in the xy view and trace at once (views: xy, xz, yz, 3d)
 rays design.json -r 1000 -s 3 # bundle of 1000 rays, seed 3 (not saved unless you save)
@@ -100,7 +101,8 @@ this list:
 | `rays.viz3d` | Read-only 3D view (optional) | `rays.core`, `rays.viz`, pyvista, pyvistaqt |
 | `rays.gui` | Editor (PyQt6, dark or light theme) | `rays.core`, `rays.viz`, PyQt6 (`rays.viz3d` if installed) |
 
-`rays.presets` holds ready-made layouts (classic and corner-cube Michelson).
+`rays.presets` holds ready-made layouts (classic and corner-cube Michelson,
+THÉSÉE).
 
 ## Using rays from Python
 
@@ -192,8 +194,8 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
   (created on access; `rays.batch` has the same data as arrays).
 * **Branches**: a source ray is called `root.<i>` (its sample index); each
   child appends `.R` or `.T`, e.g. `root.17.T.R.T`.
-* **Interfaces** (`rays.core.optics.interfaces`): flat or spherical
-  surfaces with Snell refraction and specular reflection. A coating
+* **Interfaces** (`rays.core.optics.interfaces`): flat, spherical or
+  conic surfaces with Snell refraction and specular reflection. A coating
   multiplies the s and p field components (relative to the plane of
   incidence) by `sqrt(Rs)·exp(i·φ)`, `sqrt(Rp)·exp(i·φ)` in reflection (φ =
   `phase_reflection`, π/2 by default) and `sqrt(Ts)`, `sqrt(Tp)` in
@@ -248,20 +250,22 @@ See `examples/` for two notebooks (mirror scan, corner-cube Michelson).
 | Component | Parameters (besides `name`, `position`, `rotation`) |
 | --- | --- |
 | `Mirror` | `width`, `height`, `R` |
-| `CircularMirror` | `diameter`, `radius` (curvature), `R` |
+| `CircularMirror` | `diameter`, `radius` (curvature), `conic`, `hole_diameter`, `R` |
 | `BeamSplitter` (thin) | `width`, `height`, `R`, `T` |
 | `CircularBeamSplitter` (thin) | `diameter`, `R`, `T` |
 | `OpticalInterface` | `width`, `height`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
-| `CircularOpticalInterface` | `diameter`, `radius` (curvature), `material1`, `material2`, `R`, `T`, `phase_reflection` |
+| `CircularOpticalInterface` | `diameter`, `radius` (curvature), `conic`, `material1`, `material2`, `R`, `T`, `phase_reflection` |
 | `PlateBeamSplitter` | `thickness`, `width`, `height`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
 | `CircularPlateBeamSplitter` | `thickness`, `diameter`, `material`, `wedge_angle_deg`, `R`, `T`, `back_R`, `back_T` |
 | `Window`, `Compensator` | `thickness`, `width`, `height`, `material`, `front_R`, `front_T`, `back_R`, `back_T` |
-| `Lens` (spherical singlet) | `radius1`, `radius2`, `thickness` (centre), `diameter`, `material`, `front_R`, `back_R` |
+| `CircularWindow` | `thickness`, `diameter`, `material`, `front_R`, `front_T`, `back_R`, `back_T` |
+| `Lens` (singlet) | `radius1`, `radius2`, `conic1`, `conic2`, `thickness` (centre), `diameter`, `diameter2` (back, 0: same), `material`, `front_R`, `back_R` |
 | `WavePlate` (thin linear retarder) | `diameter`, `retardance` (waves), `fast_axis_deg`, `design_wavelength_nm`, `R` |
 | `PolarizingBeamSplitterCube` | `size`, `material`, `Rs`, `Ts`, `Rp`, `Tp`, `face_R` |
 | `CornerCube` (hollow) | `aperture`, `R` |
 | `SolidCornerCube` (glass, TIR) | `aperture`, `material`, `front_R` |
 | `Aperture` (stop) | `diameter` (hole), `outer_diameter` |
+| `Obscuration` (opaque disc) | `diameter` |
 | `Detector` | `width`, `height` |
 
 Notes on the optical parts:
@@ -336,6 +340,61 @@ colour is chosen otherwise) and parameter labels in
 `width`/`height`/`thickness`/`diameter`/`aperture` in mm, `*_deg` in
 degrees).
 
+## Zemax files
+
+`rays.core.zemax` imports sequential `.zmx` files (also with `rays lens.zmx`
+and **File > Load**):
+
+```python
+from rays.core.zemax import read_zmx
+
+model = read_zmx("lens.zmx")
+model.focal_length()             # paraxial, mm
+layout = model.to_layout()       # editable layout, one source per field
+```
+
+It reads planes, spheres, conics, mirrors, cemented groups, coordinate
+breaks, circular obscurations and stops. Everything else (aspheres, glasses
+missing from `rays.core.materials.catalog`...) is refused with a message.
+Coatings and tolerances are not read.
+
+## THÉSÉE
+
+`rays -p thesee`, or from Python:
+
+```python
+from rays.presets import thesee
+
+layout = thesee(
+    camera="hnu1024",              # or "ixon888", "spiomm1", "spiomm2", Camera(nx, ny, pixel_um)
+    opd=0.0,                       # mm, at the field centre
+    fields=[(0, 0), (3, 0)],       # stars, arcmin from the field centre
+)
+```
+
+This is the OMM telescope, the SpIOMM collimator and two cameras from the
+Zemax design, with the real folded interferometer in
+between; `rays/presets/thesee.py` lists the source of every number. To scan
+the OPD, move `MOVING` along z (OPD = 2 dz cos 8° at the field centre). The
+Michelson is folded in the xz plane, the default view.
+
+The Zemax files are **not distributed with rays**. Put `spiomm_final.zmx` and
+`spiomm_fred_fit.zmx` in `~/.config/rays/zemax`, or set `RAYS_ZEMAX_DIR` to
+their folder; without them the preset stops with a message and its tests are
+skipped.
+
+`rays -p thesee-without-telescope`, or `thesee(telescope=False)`, starts at the
+telescope focus: each star is replaced by a `"cone"` source, a beam with the
+telescope's aperture and central obscuration converging to the same point of
+the focal surface. The aberrations of the telescope are not reproduced.
+
+`version="fred_fit"` uses the second Zemax file (other distances around the
+beam splitter).
+
+Checks against Zemax (`tests/test_zemax.py`): focal length 7413.1 mm
+(7413 mm in Lavigne 2004), image height within 2.5 µm of the Zemax one,
+polychromatic spots within 6 % of the published radii.
+
 ## Layout files
 
 `Layout.save_json` writes:
@@ -396,6 +455,7 @@ python -m pytest
 * `test_regression.py`: detector results of the presets and of the designs in
   `tests/data/` must not change. After an intended physics change, run
   `python tests/test_regression.py` to regenerate the reference.
+* `test_zemax.py`: conics, Zemax import, SpIOMM against Zemax, THÉSÉE.
 * `test_gui.py`: editor smoke tests, 3D picking and the IRFTS designs
   (skipped without PyQt6 or a display).
 * `test_viz3d.py`: 3D meshes of every component type, off-screen render

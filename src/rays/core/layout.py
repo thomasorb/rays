@@ -40,7 +40,7 @@ from scipy.spatial.transform import Rotation
 
 from .components import component_class, component_info
 from .materials import Material, material_from_name, material_to_name
-from .optics.sources import CircularBundleSource, FiberSource, Source
+from .optics.sources import CircularBundleSource, ConeSource, FiberSource, Source
 from .optics.spectrum import Spectrum
 from .system import OpticalSystem
 
@@ -117,9 +117,12 @@ def name_prefix(component_type: str) -> str:
 @dataclass
 class SourceSpec:
     """
-    Source description; ``kind`` is ``"bundle"``, ``"single"`` or
+    Source description; ``kind`` is ``"bundle"``, ``"single"``,
     ``"fiber"`` (collimated multimode fibre: ``core_diameter`` µm, ``na``,
-    ``collimator_f`` mm, see :class:`~rays.core.optics.sources.FiberSource`).
+    ``collimator_f`` mm, see :class:`~rays.core.optics.sources.FiberSource`)
+    or ``"cone"`` (beam of ``radius`` mm focused ``focus_distance`` mm ahead,
+    with a central ``obscuration``, see
+    :class:`~rays.core.optics.sources.ConeSource`).
 
     ``spectrum``: ``"mono"`` (``wavelength``), ``"blackbody"``
     (``temperature``, e.g. 5800 K for the Sun) or ``"file"`` (two-column
@@ -157,6 +160,8 @@ class SourceSpec:
     core_diameter: float = 200.0
     na: float = 0.22
     collimator_f: float = 15.0
+    focus_distance: float = 100.0
+    obscuration: float = 0.0
 
     def build_spectrum(self) -> Spectrum | None:
         """The source spectrum (None for a monochromatic source)."""
@@ -203,6 +208,18 @@ class SourceSpec:
                 core_diameter=self.core_diameter,
                 na=self.na,
                 collimator_f=self.collimator_f,
+                n_rays=self.n_rays,
+                seed=self.seed,
+                **polarization,
+            )
+        if self.kind == "cone":
+            return ConeSource(
+                position=self.position,
+                direction=self.direction,
+                wavelength=self.wavelength,
+                radius=self.radius,
+                focus_distance=self.focus_distance,
+                obscuration=self.obscuration,
                 n_rays=self.n_rays,
                 seed=self.seed,
                 **polarization,

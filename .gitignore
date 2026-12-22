@@ -10,3 +10,9 @@ __pycache__/
 
 # Test caches
 .pytest_cache/
+
+# Zemax files: never published with rays
+*.zmx
+*.ZMX
+*.ses
+*.SES

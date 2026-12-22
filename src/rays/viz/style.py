@@ -31,6 +31,8 @@ COMPONENT_COLORS = {
     "BeamSplitter": "crimson",
     "Compensator": "darkorange",
     "Window": "purple",
+    "CircularWindow": "purple",
+    "Obscuration": "black",
     "CornerCube": "#00BCD4",
     "OpticalInterface": "dimgray",
     "CircularOpticalInterface": "dimgray",

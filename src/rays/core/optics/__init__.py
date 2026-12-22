@@ -22,10 +22,12 @@ from .interfaces import (
     OpticalInterface,
 )
 from .lens import Lens
+from .obscuration import Obscuration
 from .prisms import PolarizingBeamSplitterCube, SolidCornerCube
 from .sources import CircularBundleSource, FiberSource, Source
 from .volumes import (
     CircularPlateBeamSplitter,
+    CircularWindow,
     Compensator,
     OpticalVolume,
     PlateBeamSplitter,
@@ -43,6 +45,7 @@ __all__ = [
     "CircularMirror",
     "CircularOpticalInterface",
     "CircularPlateBeamSplitter",
+    "CircularWindow",
     "Compensator",
     "CornerCube",
     "Detector",
@@ -51,6 +54,7 @@ __all__ = [
     "Interface",
     "Lens",
     "Mirror",
+    "Obscuration",
     "OpticalElement",
     "OpticalInterface",
     "OpticalVolume",
